@@ -7,7 +7,9 @@ authors = [
     { name = "khadim gueye", email = "dimkhaa777@outlook.fr" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic-settings>=2.16.4",
+]
 
 [project.scripts]
 service-public-agent = "service_public_agent:main"
@@ -15,3 +17,8 @@ service-public-agent = "service_public_agent:main"
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
