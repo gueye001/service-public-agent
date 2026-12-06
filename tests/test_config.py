@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from service_public_agent.config import Settings
 
 
@@ -23,3 +26,17 @@ def test_selection_model_lu_depuis_l_environnement(monkeypatch):
     settings = Settings(_env_file=None)
 
     assert settings.selection_model == "modele-de-test"
+
+
+def test_top_k_invalide_refuse(monkeypatch):
+    monkeypatch.setenv("TOP_K", "cinq")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_env_invalide_refuse(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
