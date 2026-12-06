@@ -35,6 +35,32 @@ def retrieval_node(state: AgentState) -> dict:
     }
 
 
+def validation_node(state: AgentState) -> dict:
+    nb_tentatives = state.get("nb_tentatives", 0) + 1
+    fiches = {fiche["id"]: fiche for fiche in state["candidats"]}
+    fiche_id = state["fiche_choisie_id"]
+
+    if fiche_id not in fiches:
+        return {
+            "est_valide": False,
+            "erreur_validation": f"La fiche {fiche_id} ne fait pas partie des candidates.",
+            "nb_tentatives": nb_tentatives,
+        }
+
+    if state["citation"] not in fiches[fiche_id]["texte"]:
+        return {
+            "est_valide": False,
+            "erreur_validation": f"La citation n'existe pas mot pour mot dans la fiche {fiche_id}.",
+            "nb_tentatives": nb_tentatives,
+        }
+
+    return {
+        "est_valide": True,
+        "erreur_validation": None,
+        "nb_tentatives": nb_tentatives,
+    }
+
+
 def reponse_node(state: AgentState) -> dict:
     if state["intention"] == "hors_sujet":
         return {
