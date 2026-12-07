@@ -2,6 +2,7 @@
 
 from langgraph.graph import END, START, StateGraph
 
+from service_public_agent.config import settings
 from service_public_agent.state import AgentState
 
 
@@ -103,7 +104,7 @@ def route_apres_analyse(state: AgentState) -> str:
 def route_apres_validation(state: AgentState) -> str:
     if state["est_valide"]:
         return "reponse"
-    if state["nb_tentatives"] < 2:
+    if state["nb_tentatives"] < settings.max_tentatives:
         return "selection"
     return "escalade"
 

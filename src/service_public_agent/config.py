@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     chroma_dir: str = "chroma_db"
     top_k: int = 5
+
+    max_tentatives: int = Field(default=2, ge=1)
 
 
 settings = Settings()

@@ -40,3 +40,16 @@ def test_env_invalide_refuse(monkeypatch):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_max_tentatives_par_defaut():
+    settings = Settings(_env_file=None)
+
+    assert settings.max_tentatives == 2
+
+
+def test_max_tentatives_zero_refuse(monkeypatch):
+    monkeypatch.setenv("MAX_TENTATIVES", "0")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
