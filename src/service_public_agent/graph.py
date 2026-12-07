@@ -35,6 +35,17 @@ def retrieval_node(state: AgentState) -> dict:
     }
 
 
+def selection_node(state: AgentState) -> dict:
+    question = state["question_recherche"]
+    deuxieme_essai = state.get("erreur_validation") is not None
+
+    if "impossible" in question or ("erreur" in question and not deuxieme_essai):
+        return {"fiche_choisie_id": "fiche_inconnue", "citation": ""}
+
+    fiche = state["candidats"][0]
+    return {"fiche_choisie_id": fiche["id"], "citation": fiche["texte"]}
+
+
 def validation_node(state: AgentState) -> dict:
     nb_tentatives = state.get("nb_tentatives", 0) + 1
     fiches = {fiche["id"]: fiche for fiche in state["candidats"]}
@@ -73,10 +84,28 @@ def reponse_node(state: AgentState) -> dict:
     }
 
 
+def escalade_node(state: AgentState) -> dict:
+    return {
+        "statut": "escalade",
+        "reponse": (
+            "Je n'ai pas trouvé de fiche officielle fiable pour cette question. "
+            "Consultez service-public.fr ou contactez l'administration concernée."
+        ),
+    }
+
+
 def route_apres_analyse(state: AgentState) -> str:
     if state["intention"] == "hors_sujet":
         return "reponse"
     return "retrieval"
+
+
+def route_apres_validation(state: AgentState) -> str:
+    if state["est_valide"]:
+        return "reponse"
+    if state["nb_tentatives"] < 2:
+        return "selection"
+    return "escalade"
 
 
 def build_graph():
@@ -84,11 +113,17 @@ def build_graph():
 
     graph.add_node("analyse", analyse_node)
     graph.add_node("retrieval", retrieval_node)
+    graph.add_node("selection", selection_node)
+    graph.add_node("validation", validation_node)
     graph.add_node("reponse", reponse_node)
+    graph.add_node("escalade", escalade_node)
 
     graph.add_edge(START, "analyse")
     graph.add_conditional_edges("analyse", route_apres_analyse)
-    graph.add_edge("retrieval", "reponse")
+    graph.add_edge("retrieval", "selection")
+    graph.add_edge("selection", "validation")
+    graph.add_conditional_edges("validation", route_apres_validation)
     graph.add_edge("reponse", END)
+    graph.add_edge("escalade", END)
 
     return graph.compile()
