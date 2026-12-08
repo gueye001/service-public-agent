@@ -15,6 +15,8 @@ Theme = Literal[
     "argent_impots",
     "justice",
     "etranger",
+    "loisirs",
+    "associations",
     "autre",
 ]
 
