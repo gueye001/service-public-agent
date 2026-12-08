@@ -1,3 +1,6 @@
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+
 from service_public_agent.graph import build_graph
 
 
@@ -38,3 +41,26 @@ def test_echec_repete_mene_a_l_escalade():
 
     assert resultat["statut"] == "escalade"
     assert resultat["nb_tentatives"] == 2
+
+
+def test_question_vague_met_le_graphe_en_pause():
+    graph = build_graph(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "test-pause"}}
+
+    resultat = graph.invoke({"question": "perdu mes papiers"}, config)
+
+    assert resultat["intention"] == "vague"
+    assert "__interrupt__" in resultat
+    assert "statut" not in resultat
+
+
+def test_reponse_utilisateur_reprend_le_graphe():
+    graph = build_graph(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "test-reprise"}}
+    graph.invoke({"question": "perdu mes papiers"}, config)
+
+    resultat = graph.invoke(Command(resume="carte d'identite"), config)
+
+    assert resultat["precision_utilisateur"] == "carte d'identite"
+    assert resultat["question_recherche"] == "perdu mes papiers carte d'identite"
+    assert resultat["statut"] == "repondu"

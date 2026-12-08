@@ -1,17 +1,34 @@
 """Construction du graphe de l'agent."""
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 
 from service_public_agent.config import settings
 from service_public_agent.state import AgentState
 
 
 def analyse_node(state: AgentState) -> dict:
-    intention = "hors_sujet" if "meteo" in state["question"] else "demarche"
+    question = state["question"]
+    if "meteo" in question:
+        intention = "hors_sujet"
+    elif "papiers" in question:
+        intention = "vague"
+    else:
+        intention = "demarche"
     return {
         "intention": intention,
         "theme": "papiers",
-        "question_recherche": state["question"],
+        "question_recherche": question,
+    }
+
+
+def clarify_node(state: AgentState) -> dict:
+    question_clarification = "Pouvez-vous préciser votre démarche ?"
+    precision = interrupt(question_clarification)
+    return {
+        "question_clarification": question_clarification,
+        "precision_utilisateur": precision,
+        "question_recherche": f"{state['question']} {precision}",
     }
 
 
@@ -98,6 +115,8 @@ def escalade_node(state: AgentState) -> dict:
 def route_apres_analyse(state: AgentState) -> str:
     if state["intention"] == "hors_sujet":
         return "reponse"
+    if state["intention"] == "vague":
+        return "clarify"
     return "retrieval"
 
 
@@ -109,10 +128,11 @@ def route_apres_validation(state: AgentState) -> str:
     return "escalade"
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     graph = StateGraph(AgentState)
 
     graph.add_node("analyse", analyse_node)
+    graph.add_node("clarify", clarify_node)
     graph.add_node("retrieval", retrieval_node)
     graph.add_node("selection", selection_node)
     graph.add_node("validation", validation_node)
@@ -121,10 +141,11 @@ def build_graph():
 
     graph.add_edge(START, "analyse")
     graph.add_conditional_edges("analyse", route_apres_analyse)
+    graph.add_edge("clarify", "retrieval")
     graph.add_edge("retrieval", "selection")
     graph.add_edge("selection", "validation")
     graph.add_conditional_edges("validation", route_apres_validation)
     graph.add_edge("reponse", END)
     graph.add_edge("escalade", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
