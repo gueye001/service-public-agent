@@ -86,6 +86,33 @@ paramètre (`functools.partial` dans `build_graph`). En production, `build_graph
 dans les tests, une fixture (`tests/conftest.py`) fournit un faux analyseur à règles par mots-clés.
 Les règles factices quittent le code de production.
 
+**ADR-012 — Réutiliser les embeddings du dataset.** Le dataset `AgentPublic/service-public` fournit
+déjà les vecteurs BGE-M3 (colonne `embeddings_bge-m3`, 1024 dimensions, texte JSON à convertir avec
+`json.loads`). On les réutilise au lieu de les recalculer sur le processeur. Condition : la question
+est vectorisée avec le même modèle (BGE-M3), sinon les vecteurs ne sont pas comparables.
+
+**ADR-013 — Périmètre Particuliers et correspondance des thèmes.** On garde les fiches dont
+`audience` contient « Particuliers » (2 897 fiches sur 3 565), y compris celles qui visent aussi les
+Professionnels. Une fiche peut avoir plusieurs thèmes. Correspondance avec `Theme` :
+
+| Thème officiel | `Theme` |
+|---|---|
+| Papiers - Citoyenneté - Élections | `papiers` |
+| Famille - Scolarité | `famille` |
+| Social - Santé | `social_sante` |
+| Travail - Formation | `travail` |
+| Logement | `logement` |
+| Transports - Mobilité | `transports` |
+| Argent - Impôts - Consommation | `argent_impots` |
+| Justice | `justice` |
+| Étranger - Europe | `etranger` |
+| Loisirs - Sports - Culture | `loisirs` (ajouté) |
+| Associations, fondations et fonds de dotation | `associations` (ajouté) |
+
+Les autres thèmes (entreprise, « Étapes de vie ») sont ignorés ; une fiche sans thème connu va dans
+`autre`. Piège : « Associations, fondations et fonds de dotation » contient une virgule, alors que la
+colonne `theme` sépare les thèmes par des virgules.
+
 ---
 
 ## 3. Mesures
@@ -96,11 +123,11 @@ Les règles factices quittent le code de production.
 | 2026-12-08 | `qwen3:4b`, question simple, à chaud (`reasoning=True`) | 13,7 s (≈ 850 caractères de raisonnement) |
 | 2026-12-08 | `qwen3:4b`, question simple, à chaud (`reasoning=False` + découpage) | 13,6 s |
 | 2026-12-08 | `qwen3:4b`, `MAX_TOKENS = 256` | réponse complète de justesse ; coupée dans un autre essai où le raisonnement était plus long |
-
 | 2026-12-08 | Sortie structurée, raisonnement activé, thème libre | échec : boucle arrêtée par Ollama (« token repeat limit ») |
 | 2026-12-08 | Sortie structurée, raisonnement désactivé, thème libre | 2,3 s, mais raisonnement caché dans le thème (68 s) et intentions fausses |
 | 2026-12-08 | Sortie structurée, raisonnement désactivé, thèmes fermés, prompt + exemples | **1,5 s à chaud** (3,8 s à froid), 3 intentions sur 3 correctes |
 | 2026-12-08 | Graphe complet avec le vrai `analyse_node` | « météo » → `hors_sujet` ; « renouveler mon passeport » → `repondu` |
+| 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
 répétition, coût annoncé de 10 € au lieu de 25 €, obligation de passer par la police (fausse dans
@@ -115,6 +142,7 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 - **Latence** : environ 1,5 s pour `analyse` avec la sortie structurée (14 s avec le raisonnement).
 - **Qualité de l'analyse** : vérifiée sur 3 questions seulement ; un jeu d'évaluation reste à construire.
 - **Nœuds factices** : `retrieval` et `selection` utilisent encore des règles factices.
+- **Périmètre** : les fiches réservées aux Professionnels (668) ne sont pas couvertes.
 
 ---
 
@@ -131,7 +159,8 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 5.6 | `clarify_node` avec pause (`interrupt`, checkpointer) | `ab657a8` |
 | 6 | Installation d'Ollama ; `llm.py` (fabrique Ollama/Groq) | `46e7c51` |
 | — | Journal de développement | `bc22e7d` |
-| 7 | Vrai `analyse_node` (sortie structurée, prompt few-shot), injection de dépendance, fixture | *à venir* |
+| 7 | Vrai `analyse_node` (sortie structurée, prompt few-shot), injection de dépendance, fixture | `bdf51e2` |
+| 8.1-8.2 | Exploration du dataset, groupe de dépendances `ingestion` (`datasets`), ADR-012 et ADR-013 | *à venir* |
 
 Tests : 21 (analyse 2, config 7, graphe 6, LLM 2, validation 4).
 
@@ -140,7 +169,8 @@ Tests : 21 (analyse 2, config 7, graphe 6, LLM 2, validation 4).
 ## 6. Prochaines étapes
 
 1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Ingestion : dataset `AgentPublic/service-public` → documents → BGE-M3 → Chroma.
+2. Ingestion (8.3) : fonction de correspondance des thèmes (TDD), puis dataset filtré → Chroma
+   avec les embeddings fournis ; ajouter `loisirs` et `associations` à `Theme`.
 3. Vrai `retrieval_node`, puis vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
 5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
