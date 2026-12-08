@@ -13,7 +13,7 @@ def test_dev_utilise_ollama(monkeypatch):
 
     assert isinstance(llm, ChatOllama)
     assert llm.model == "qwen3:4b"
-    assert llm.reasoning is True
+    assert llm.reasoning is False
 
 
 def test_prod_utilise_groq(monkeypatch):

@@ -5,6 +5,18 @@ from typing import Annotated, Literal, TypedDict
 
 Intention = Literal["demarche", "hors_sujet", "vague"]
 Statut = Literal["repondu", "hors_sujet", "escalade"]
+Theme = Literal[
+    "papiers",
+    "famille",
+    "social_sante",
+    "travail",
+    "logement",
+    "transports",
+    "argent_impots",
+    "justice",
+    "etranger",
+    "autre",
+]
 
 
 class FicheCandidate(TypedDict):
@@ -23,7 +35,7 @@ class AgentState(TypedDict, total=False):
     question: str
     question_recherche: str
     intention: Intention
-    theme: str | None
+    theme: Theme | None
 
     question_clarification: str | None
     precision_utilisateur: str | None

@@ -4,8 +4,8 @@ from langgraph.types import Command
 from service_public_agent.graph import build_graph
 
 
-def test_demarche_passe_par_la_recherche():
-    graph = build_graph()
+def test_demarche_passe_par_la_recherche(analyseur):
+    graph = build_graph(analyseur=analyseur)
 
     resultat = graph.invoke({"question": "perte carte identite"})
 
@@ -15,8 +15,8 @@ def test_demarche_passe_par_la_recherche():
     assert resultat["nb_tentatives"] == 1
 
 
-def test_hors_sujet_saute_la_recherche():
-    graph = build_graph()
+def test_hors_sujet_saute_la_recherche(analyseur):
+    graph = build_graph(analyseur=analyseur)
 
     resultat = graph.invoke({"question": "meteo"})
 
@@ -25,8 +25,8 @@ def test_hors_sujet_saute_la_recherche():
     assert resultat["statut"] == "hors_sujet"
 
 
-def test_erreur_corrigee_au_deuxieme_essai():
-    graph = build_graph()
+def test_erreur_corrigee_au_deuxieme_essai(analyseur):
+    graph = build_graph(analyseur=analyseur)
 
     resultat = graph.invoke({"question": "erreur carte identite"})
 
@@ -34,8 +34,8 @@ def test_erreur_corrigee_au_deuxieme_essai():
     assert resultat["nb_tentatives"] == 2
 
 
-def test_echec_repete_mene_a_l_escalade():
-    graph = build_graph()
+def test_echec_repete_mene_a_l_escalade(analyseur):
+    graph = build_graph(analyseur=analyseur)
 
     resultat = graph.invoke({"question": "impossible"})
 
@@ -43,8 +43,8 @@ def test_echec_repete_mene_a_l_escalade():
     assert resultat["nb_tentatives"] == 2
 
 
-def test_question_vague_met_le_graphe_en_pause():
-    graph = build_graph(checkpointer=InMemorySaver())
+def test_question_vague_met_le_graphe_en_pause(analyseur):
+    graph = build_graph(checkpointer=InMemorySaver(), analyseur=analyseur)
     config = {"configurable": {"thread_id": "test-pause"}}
 
     resultat = graph.invoke({"question": "perdu mes papiers"}, config)
@@ -54,8 +54,8 @@ def test_question_vague_met_le_graphe_en_pause():
     assert "statut" not in resultat
 
 
-def test_reponse_utilisateur_reprend_le_graphe():
-    graph = build_graph(checkpointer=InMemorySaver())
+def test_reponse_utilisateur_reprend_le_graphe(analyseur):
+    graph = build_graph(checkpointer=InMemorySaver(), analyseur=analyseur)
     config = {"configurable": {"thread_id": "test-reprise"}}
     graph.invoke({"question": "perdu mes papiers"}, config)
 

@@ -22,5 +22,5 @@ def get_llm(model: str) -> BaseChatModel:
         base_url=settings.ollama_base_url,
         temperature=0,
         num_predict=MAX_TOKENS,
-        reasoning=True,
+        reasoning=False,
     )

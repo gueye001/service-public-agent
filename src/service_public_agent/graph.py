@@ -1,25 +1,13 @@
 """Construction du graphe de l'agent."""
 
+from functools import partial
+
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from service_public_agent.config import settings
+from service_public_agent.nodes.analyse import analyse_node, creer_analyseur
 from service_public_agent.state import AgentState
-
-
-def analyse_node(state: AgentState) -> dict:
-    question = state["question"]
-    if "meteo" in question:
-        intention = "hors_sujet"
-    elif "papiers" in question:
-        intention = "vague"
-    else:
-        intention = "demarche"
-    return {
-        "intention": intention,
-        "theme": "papiers",
-        "question_recherche": question,
-    }
 
 
 def clarify_node(state: AgentState) -> dict:
@@ -128,10 +116,13 @@ def route_apres_validation(state: AgentState) -> str:
     return "escalade"
 
 
-def build_graph(checkpointer=None):
+def build_graph(checkpointer=None, analyseur=None):
+    if analyseur is None:
+        analyseur = creer_analyseur()
+
     graph = StateGraph(AgentState)
 
-    graph.add_node("analyse", analyse_node)
+    graph.add_node("analyse", partial(analyse_node, analyseur=analyseur))
     graph.add_node("clarify", clarify_node)
     graph.add_node("retrieval", retrieval_node)
     graph.add_node("selection", selection_node)

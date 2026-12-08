@@ -29,7 +29,7 @@ START → analyse ──┬── hors_sujet ───────────�
 
 | Nœud | Rôle | LLM | État |
 |---|---|---|---|
-| `analyse` | Intention (`demarche` / `hors_sujet` / `vague`) et thème | oui | factice |
+| `analyse` | Intention (`demarche` / `hors_sujet` / `vague`) et thème | oui | **réel** (`nodes/analyse.py`) |
 | `clarify` | Demande une précision et met le graphe en pause (`interrupt`) | non | mécanisme définitif, question factice |
 | `retrieval` | 5 fiches candidates depuis Chroma | non | factice |
 | `selection` | Choisit une fiche et une citation | oui | factice |
@@ -38,7 +38,7 @@ START → analyse ──┬── hors_sujet ───────────�
 | `escalade` | Message honnête après échecs répétés | non | **définitif** |
 
 ### Le state (`state.py`)
-`question`, `question_recherche`, `intention`, `theme`, `question_clarification`,
+`question`, `question_recherche`, `intention`, `theme` (liste fermée `Theme`), `question_clarification`,
 `precision_utilisateur`, `candidats` (liste de `FicheCandidate` : id, titre, texte, url, score),
 `fiche_choisie_id`, `citation`, `est_valide`, `erreur_validation`, `nb_tentatives`, `statut`,
 `reponse`, `timings` (reducer `operator.or_`).
@@ -73,6 +73,18 @@ La comparaison avec la v1 est reportée.
 réflexion de Qwen3 (problème connu). Décision : `reasoning=True`, LangChain sépare le raisonnement
 (`additional_kwargs["reasoning_content"]`) de la réponse (`.content`). `MAX_TOKENS = 1024`.
 Comparaison avec un découpage après `</think>` : même latence, solution officielle retenue.
+*Remplacée par l'ADR-010.*
+
+**ADR-010 — Sortie structurée et raisonnement désactivé.** Avec une sortie structurée sans champ de
+texte libre, `reasoning=False` fonctionne : le format imposé ne laisse pas de place au raisonnement.
+Décision : `reasoning=False` dans la fabrique ; les nœuds LLM utilisent une sortie structurée avec des
+valeurs fermées (`Literal`), un prompt système et des exemples (few-shot). Thèmes en liste fermée,
+provisoire, à aligner sur les catégories du dataset.
+
+**ADR-011 — Injection de dépendance pour les nœuds LLM.** Le nœud reçoit son « analyseur » en
+paramètre (`functools.partial` dans `build_graph`). En production, `build_graph()` crée le vrai ;
+dans les tests, une fixture (`tests/conftest.py`) fournit un faux analyseur à règles par mots-clés.
+Les règles factices quittent le code de production.
 
 ---
 
@@ -85,6 +97,11 @@ Comparaison avec un découpage après `</think>` : même latence, solution offic
 | 2026-12-08 | `qwen3:4b`, question simple, à chaud (`reasoning=False` + découpage) | 13,6 s |
 | 2026-12-08 | `qwen3:4b`, `MAX_TOKENS = 256` | réponse complète de justesse ; coupée dans un autre essai où le raisonnement était plus long |
 
+| 2026-12-08 | Sortie structurée, raisonnement activé, thème libre | échec : boucle arrêtée par Ollama (« token repeat limit ») |
+| 2026-12-08 | Sortie structurée, raisonnement désactivé, thème libre | 2,3 s, mais raisonnement caché dans le thème (68 s) et intentions fausses |
+| 2026-12-08 | Sortie structurée, raisonnement désactivé, thèmes fermés, prompt + exemples | **1,5 s à chaud** (3,8 s à froid), 3 intentions sur 3 correctes |
+| 2026-12-08 | Graphe complet avec le vrai `analyse_node` | « météo » → `hors_sujet` ; « renouveler mon passeport » → `repondu` |
+
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
 répétition, coût annoncé de 10 € au lieu de 25 €, obligation de passer par la police (fausse dans
 le cas général), et attribution de ces informations à service-public.fr (hallucination de source).
@@ -95,8 +112,9 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 
 - **Une seule clarification** : si la précision de l'utilisateur reste vague, le graphe cherche quand
   même ; la validation empêche une réponse fausse, l'utilisateur reçoit alors une escalade.
-- **Latence** : le raisonnement de Qwen3 coûte environ 14 s par appel sur le PC de développement.
-- **Nœuds factices** : `analyse`, `retrieval` et `selection` utilisent encore des règles factices.
+- **Latence** : environ 1,5 s pour `analyse` avec la sortie structurée (14 s avec le raisonnement).
+- **Qualité de l'analyse** : vérifiée sur 3 questions seulement ; un jeu d'évaluation reste à construire.
+- **Nœuds factices** : `retrieval` et `selection` utilisent encore des règles factices.
 
 ---
 
@@ -112,15 +130,16 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 5.5 | `MAX_TENTATIVES` configurable | `350f090` |
 | 5.6 | `clarify_node` avec pause (`interrupt`, checkpointer) | `ab657a8` |
 | 6 | Installation d'Ollama ; `llm.py` (fabrique Ollama/Groq) | `46e7c51` |
+| — | Journal de développement | `bc22e7d` |
+| 7 | Vrai `analyse_node` (sortie structurée, prompt few-shot), injection de dépendance, fixture | *à venir* |
 
-Tests : 19 (config 7, graphe 6, LLM 2, validation 4).
+Tests : 21 (analyse 2, config 7, graphe 6, LLM 2, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
-1. **Étape 7** : vrai `analyse_node` (prompt, sortie structurée Pydantic, tests avec un faux LLM,
-   mesure de latence).
+1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
 2. Ingestion : dataset `AgentPublic/service-public` → documents → BGE-M3 → Chroma.
 3. Vrai `retrieval_node`, puis vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
