@@ -5,6 +5,7 @@ from functools import partial
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
+from service_public_agent.chrono import chronometrer
 from service_public_agent.config import settings
 from service_public_agent.nodes.analyse import analyse_node, creer_analyseur
 from service_public_agent.nodes.retrieval import creer_vector_store, retrieval_node
@@ -104,13 +105,17 @@ def build_graph(checkpointer=None, analyseur=None, vector_store=None):
 
     graph = StateGraph(AgentState)
 
-    graph.add_node("analyse", partial(analyse_node, analyseur=analyseur))
-    graph.add_node("clarify", clarify_node)
-    graph.add_node("retrieval", partial(retrieval_node, vector_store=vector_store))
-    graph.add_node("selection", selection_node)
-    graph.add_node("validation", validation_node)
-    graph.add_node("reponse", reponse_node)
-    graph.add_node("escalade", escalade_node)
+    noeuds = {
+        "analyse": partial(analyse_node, analyseur=analyseur),
+        "clarify": clarify_node,
+        "retrieval": partial(retrieval_node, vector_store=vector_store),
+        "selection": selection_node,
+        "validation": validation_node,
+        "reponse": reponse_node,
+        "escalade": escalade_node,
+    }
+    for nom, noeud in noeuds.items():
+        graph.add_node(nom, chronometrer(nom, noeud))
 
     graph.add_edge(START, "analyse")
     graph.add_conditional_edges("analyse", route_apres_analyse)

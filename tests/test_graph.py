@@ -68,3 +68,17 @@ def test_reponse_utilisateur_reprend_le_graphe(analyseur, vector_store):
     assert resultat["precision_utilisateur"] == "carte d'identite"
     assert resultat["question_recherche"] == "perdu mes papiers carte d'identite"
     assert resultat["statut"] == "repondu"
+
+
+def test_chaque_etape_est_chronometree(analyseur, vector_store):
+    graph = build_graph(analyseur=analyseur, vector_store=vector_store)
+
+    resultat = graph.invoke({"question": "perte carte identite"})
+
+    assert set(resultat["timings"]) == {
+        "analyse",
+        "retrieval",
+        "selection",
+        "validation",
+        "reponse",
+    }
