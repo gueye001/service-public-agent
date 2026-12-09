@@ -200,8 +200,10 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.3c | `preparer_ligne` : ligne du dataset → entrée Chroma (TDD, 5 tests), ADR-014 | `258d465` |
 | 8.3d | `langchain-chroma`, `chromadb` ; `remplir_collection` (lots, `upsert`, 5 tests avec Chroma en mémoire) ; script d'ingestion ; ADR-015 | `0d52369`, `df9641f`, `526ae46` |
 | 8.4a | Expérience BGE-M3 via Ollama ; `embedding_model = "bge-m3"` ; fabrique `get_embeddings()` (1 test) ; ADR-016 | `2188d18` |
+| 8.4b | `construire_filtre` : thème → filtre Chroma, pas de filtre pour `autre` ou `None` (TDD, 3 tests) | `35698f9` |
+| 8.4c | `regrouper_par_fiche` : meilleur morceau par `doc_id`, au plus `top_k` fiches, score = 1 − distance (TDD, 5 tests) | `35aa1db` |
 
-Tests : 42 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, validation 4).
+Tests : 50 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 8, validation 4).
 
 ---
 
