@@ -124,6 +124,16 @@ colonne `theme` sépare les thèmes par des virgules.
 Logique dans des fonctions pures testées (`est_pour_particuliers`, `convertir_themes`,
 `preparer_ligne`) ; le futur script d'ingestion ne fait que les assembler.
 
+**ADR-015 — Remplissage de Chroma.** Collection `fiches` (constante `NOM_COLLECTION`, partagée par
+l'ingestion et le futur `retrieval_node`), distance **cosinus** choisie à la création (BGE-M3 est
+évalué en cosinus ; score = 1 − distance, de 0 à 1, base du futur `SEUIL_SCORE`). Écriture par lots
+de 1 000 (`itertools.batched` ; limite Chroma : 5 461 par appel) avec `upsert` pour que l'ingestion
+soit relançable sans doublons. Lecture du dataset en streaming par un générateur : une ligne et un
+lot en mémoire à la fois. `chromadb` et `langchain-chroma` sont des dépendances normales
+(`retrieval_node` lit Chroma) ; `datasets` reste dans le groupe `ingestion`. Script :
+`uv run --group ingestion python scripts/ingerer.py`. La base (`chroma_db/`) n'est pas versionnée :
+on publie le script qui la reconstruit.
+
 ---
 
 ## 3. Mesures
@@ -138,6 +148,9 @@ Logique dans des fonctions pures testées (`est_pour_particuliers`, `convertir_t
 | 2026-12-08 | Sortie structurée, raisonnement désactivé, thème libre | 2,3 s, mais raisonnement caché dans le thème (68 s) et intentions fausses |
 | 2026-12-08 | Sortie structurée, raisonnement désactivé, thèmes fermés, prompt + exemples | **1,5 s à chaud** (3,8 s à froid), 3 intentions sur 3 correctes |
 | 2026-12-08 | Graphe complet avec le vrai `analyse_node` | « météo » → `hors_sujet` ; « renouveler mon passeport » → `repondu` |
+| 2026-12-09 | Suite de tests après l'ajout de `chromadb` | 4,96 s à froid, 0,80 s à chaud (chargement de `chromadb`) |
+| 2026-12-09 | Ingestion (`scripts/ingerer.py`) | 27 618 morceaux Particuliers, moins d'une minute (dataset déjà en cache), base de 324 Mo |
+| 2026-12-09 | Recherche avec le vecteur de `F1_1` | sans filtre : `F1_1` 1,0, `F1_2` 0,969, `F1_3` 0,955 ; avec `theme_logement` : `F22158_1` 0,582, `F10752_2` 0,58 |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -154,6 +167,8 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 - **Qualité de l'analyse** : vérifiée sur 3 questions seulement ; un jeu d'évaluation reste à construire.
 - **Nœuds factices** : `retrieval` et `selection` utilisent encore des règles factices.
 - **Périmètre** : les fiches réservées aux Professionnels (668) ne sont pas couvertes.
+- **Poids de `chromadb`** : 51 bibliothèques (dont `onnxruntime`, `opentelemetry`) et environ 4 s de
+  chargement à froid ; à surveiller pour l'image Docker et la latence de démarrage.
 
 ---
 
@@ -175,16 +190,18 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.3a | `Theme` complété (`loisirs`, `associations`) ; `convertir_themes` (TDD, 6 tests) | `821c153` |
 | 8.3b | `est_pour_particuliers` : filtre sur la colonne `audience` (TDD, 4 tests) | `e92f514` |
 | 8.3c | `preparer_ligne` : ligne du dataset → entrée Chroma (TDD, 5 tests), ADR-014 | `258d465` |
+| 8.3d | `langchain-chroma`, `chromadb` ; `remplir_collection` (lots, `upsert`, 5 tests avec Chroma en mémoire) ; script d'ingestion ; ADR-015 | `0d52369`, `df9641f`, `526ae46` |
 
-Tests : 36 (analyse 2, config 7, graphe 6, ingestion 15, LLM 2, validation 4).
+Tests : 41 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 2, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
 1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Ingestion (8.3, suite) : script qui lit le dataset, filtre, prépare les lignes et remplit Chroma.
-3. Vrai `retrieval_node`, puis vrai `selection_node`.
+2. Vrai `retrieval_node` (8.4) : vectoriser la question avec BGE-M3, chercher dans Chroma avec le
+   filtre de thème, regrouper les morceaux par `doc_id`, construire les `FicheCandidate`.
+3. Vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
 5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
 6. README avec une section « Limites connues ».
