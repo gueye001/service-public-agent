@@ -113,6 +113,17 @@ Les autres thèmes (entreprise, « Étapes de vie ») sont ignorés ; une fiche 
 `autre`. Piège : « Associations, fondations et fonds de dotation » contient une virgule, alors que la
 colonne `theme` sépare les thèmes par des virgules.
 
+**ADR-014 — Format des entrées Chroma.** Une entrée par morceau du dataset :
+- `id` = `chunk_id` (ex. `F1_1`) ;
+- `document` = `text`, le texte officiel seul, car `validation_node` y cherche la citation mot pour
+  mot ; le vecteur reste celui de `chunk_text` (titre, contexte, introduction et texte), plus riche
+  pour la recherche ;
+- `embedding` = `embeddings_bge-m3` converti avec `json.loads` ;
+- `metadata` = `doc_id`, `titre`, `url` et un booléen par thème (`theme_logement: True`), car Chroma
+  n'accepte de façon fiable que des valeurs simples ; filtre : `{"theme_logement": True}`.
+Logique dans des fonctions pures testées (`est_pour_particuliers`, `convertir_themes`,
+`preparer_ligne`) ; le futur script d'ingestion ne fait que les assembler.
+
 ---
 
 ## 3. Mesures
@@ -163,16 +174,16 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.1-8.2 | Exploration du dataset, groupe de dépendances `ingestion` (`datasets`), ADR-012 et ADR-013 | `bd387a9`, `d8871a7` |
 | 8.3a | `Theme` complété (`loisirs`, `associations`) ; `convertir_themes` (TDD, 6 tests) | `821c153` |
 | 8.3b | `est_pour_particuliers` : filtre sur la colonne `audience` (TDD, 4 tests) | `e92f514` |
+| 8.3c | `preparer_ligne` : ligne du dataset → entrée Chroma (TDD, 5 tests), ADR-014 | `258d465` |
 
-Tests : 31 (analyse 2, config 7, graphe 6, ingestion 10, LLM 2, validation 4).
+Tests : 36 (analyse 2, config 7, graphe 6, ingestion 15, LLM 2, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
 1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Ingestion (8.3, suite) : filtre Particuliers, transformation d'une ligne en document Chroma
-   (texte, métadonnées, embedding), puis script qui remplit Chroma.
+2. Ingestion (8.3, suite) : script qui lit le dataset, filtre, prépare les lignes et remplit Chroma.
 3. Vrai `retrieval_node`, puis vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
 5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
