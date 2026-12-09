@@ -4,8 +4,8 @@ from langgraph.types import Command
 from service_public_agent.graph import build_graph
 
 
-def test_demarche_passe_par_la_recherche(analyseur, vector_store):
-    graph = build_graph(analyseur=analyseur, vector_store=vector_store)
+def test_demarche_passe_par_la_recherche(composants):
+    graph = build_graph(**composants)
 
     resultat = graph.invoke({"question": "perte carte identite"})
 
@@ -15,8 +15,8 @@ def test_demarche_passe_par_la_recherche(analyseur, vector_store):
     assert resultat["nb_tentatives"] == 1
 
 
-def test_hors_sujet_saute_la_recherche(analyseur, vector_store):
-    graph = build_graph(analyseur=analyseur, vector_store=vector_store)
+def test_hors_sujet_saute_la_recherche(composants):
+    graph = build_graph(**composants)
 
     resultat = graph.invoke({"question": "meteo"})
 
@@ -25,8 +25,8 @@ def test_hors_sujet_saute_la_recherche(analyseur, vector_store):
     assert resultat["statut"] == "hors_sujet"
 
 
-def test_erreur_corrigee_au_deuxieme_essai(analyseur, vector_store):
-    graph = build_graph(analyseur=analyseur, vector_store=vector_store)
+def test_erreur_corrigee_au_deuxieme_essai(composants):
+    graph = build_graph(**composants)
 
     resultat = graph.invoke({"question": "erreur carte identite"})
 
@@ -34,8 +34,8 @@ def test_erreur_corrigee_au_deuxieme_essai(analyseur, vector_store):
     assert resultat["nb_tentatives"] == 2
 
 
-def test_echec_repete_mene_a_l_escalade(analyseur, vector_store):
-    graph = build_graph(analyseur=analyseur, vector_store=vector_store)
+def test_echec_repete_mene_a_l_escalade(composants):
+    graph = build_graph(**composants)
 
     resultat = graph.invoke({"question": "impossible"})
 
@@ -43,10 +43,8 @@ def test_echec_repete_mene_a_l_escalade(analyseur, vector_store):
     assert resultat["nb_tentatives"] == 2
 
 
-def test_question_vague_met_le_graphe_en_pause(analyseur, vector_store):
-    graph = build_graph(
-        checkpointer=InMemorySaver(), analyseur=analyseur, vector_store=vector_store
-    )
+def test_question_vague_met_le_graphe_en_pause(composants):
+    graph = build_graph(checkpointer=InMemorySaver(), **composants)
     config = {"configurable": {"thread_id": "test-pause"}}
 
     resultat = graph.invoke({"question": "perdu mes papiers"}, config)
@@ -56,10 +54,8 @@ def test_question_vague_met_le_graphe_en_pause(analyseur, vector_store):
     assert "statut" not in resultat
 
 
-def test_reponse_utilisateur_reprend_le_graphe(analyseur, vector_store):
-    graph = build_graph(
-        checkpointer=InMemorySaver(), analyseur=analyseur, vector_store=vector_store
-    )
+def test_reponse_utilisateur_reprend_le_graphe(composants):
+    graph = build_graph(checkpointer=InMemorySaver(), **composants)
     config = {"configurable": {"thread_id": "test-reprise"}}
     graph.invoke({"question": "perdu mes papiers"}, config)
 
@@ -70,8 +66,8 @@ def test_reponse_utilisateur_reprend_le_graphe(analyseur, vector_store):
     assert resultat["statut"] == "repondu"
 
 
-def test_chaque_etape_est_chronometree(analyseur, vector_store):
-    graph = build_graph(analyseur=analyseur, vector_store=vector_store)
+def test_chaque_etape_est_chronometree(composants):
+    graph = build_graph(**composants)
 
     resultat = graph.invoke({"question": "perte carte identite"})
 

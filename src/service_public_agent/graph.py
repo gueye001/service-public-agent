@@ -9,6 +9,7 @@ from service_public_agent.chrono import chronometrer
 from service_public_agent.config import settings
 from service_public_agent.nodes.analyse import analyse_node, creer_analyseur
 from service_public_agent.nodes.retrieval import creer_vector_store, retrieval_node
+from service_public_agent.nodes.selection import creer_selectionneur, selection_node
 from service_public_agent.state import AgentState
 
 
@@ -20,17 +21,6 @@ def clarify_node(state: AgentState) -> dict:
         "precision_utilisateur": precision,
         "question_recherche": f"{state['question']} {precision}",
     }
-
-
-def selection_node(state: AgentState) -> dict:
-    question = state["question_recherche"]
-    deuxieme_essai = state.get("erreur_validation") is not None
-
-    if "impossible" in question or ("erreur" in question and not deuxieme_essai):
-        return {"fiche_choisie_id": "fiche_inconnue", "citation": ""}
-
-    fiche = state["candidats"][0]
-    return {"fiche_choisie_id": fiche["id"], "citation": fiche["texte"]}
 
 
 def validation_node(state: AgentState) -> dict:
@@ -97,11 +87,15 @@ def route_apres_validation(state: AgentState) -> str:
     return "escalade"
 
 
-def build_graph(checkpointer=None, analyseur=None, vector_store=None):
+def build_graph(
+    checkpointer=None, analyseur=None, vector_store=None, selectionneur=None
+):
     if analyseur is None:
         analyseur = creer_analyseur()
     if vector_store is None:
         vector_store = creer_vector_store()
+    if selectionneur is None:
+        selectionneur = creer_selectionneur()
 
     graph = StateGraph(AgentState)
 
@@ -109,7 +103,7 @@ def build_graph(checkpointer=None, analyseur=None, vector_store=None):
         "analyse": partial(analyse_node, analyseur=analyseur),
         "clarify": clarify_node,
         "retrieval": partial(retrieval_node, vector_store=vector_store),
-        "selection": selection_node,
+        "selection": partial(selection_node, selectionneur=selectionneur),
         "validation": validation_node,
         "reponse": reponse_node,
         "escalade": escalade_node,
