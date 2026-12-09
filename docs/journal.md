@@ -1,4 +1,4 @@
-# Journal de développement — service-public-agent
+git add src/service_public_agent/state.py src/service_public_agent/ingestion.py tests/test_ingestion.py# Journal de développement — service-public-agent
 
 Assistant administratif construit avec LangGraph : il répond aux questions sur les démarches
 administratives françaises à partir des fiches officielles de service-public.fr.
@@ -160,17 +160,19 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 6 | Installation d'Ollama ; `llm.py` (fabrique Ollama/Groq) | `46e7c51` |
 | — | Journal de développement | `bc22e7d` |
 | 7 | Vrai `analyse_node` (sortie structurée, prompt few-shot), injection de dépendance, fixture | `bdf51e2` |
-| 8.1-8.2 | Exploration du dataset, groupe de dépendances `ingestion` (`datasets`), ADR-012 et ADR-013 | *à venir* |
+| 8.1-8.2 | Exploration du dataset, groupe de dépendances `ingestion` (`datasets`), ADR-012 et ADR-013 | `bd387a9`, `d8871a7` |
+| 8.3a | `Theme` complété (`loisirs`, `associations`) ; `convertir_themes` (TDD, 6 tests) | `821c153` |
+| 8.3b | `est_pour_particuliers` : filtre sur la colonne `audience` (TDD, 4 tests) | `e92f514` |
 
-Tests : 21 (analyse 2, config 7, graphe 6, LLM 2, validation 4).
+Tests : 31 (analyse 2, config 7, graphe 6, ingestion 10, LLM 2, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
 1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Ingestion (8.3) : fonction de correspondance des thèmes (TDD), puis dataset filtré → Chroma
-   avec les embeddings fournis ; ajouter `loisirs` et `associations` à `Theme`.
+2. Ingestion (8.3, suite) : filtre Particuliers, transformation d'une ligne en document Chroma
+   (texte, métadonnées, embedding), puis script qui remplit Chroma.
 3. Vrai `retrieval_node`, puis vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
 5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
