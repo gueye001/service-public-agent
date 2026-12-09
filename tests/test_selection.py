@@ -1,4 +1,9 @@
-from service_public_agent.nodes.selection import PROMPT, construire_messages
+from service_public_agent.nodes.selection import (
+    PROMPT,
+    SelectionFiche,
+    construire_messages,
+    selection_node,
+)
 
 CANDIDATS = [
     {
@@ -52,3 +57,35 @@ def test_apres_un_refus_l_erreur_est_transmise():
     contenu = construire_messages(etat)[1][1]
     assert "refusée" in contenu
     assert "La fiche F9 ne fait pas partie des candidates." in contenu
+
+
+class FauxSelectionneur:
+    def __init__(self, reponse):
+        self.reponse = reponse
+        self.messages_recus = None
+
+    def invoke(self, messages):
+        self.messages_recus = messages
+        return self.reponse
+
+
+def test_selection_ecrit_la_fiche_et_la_citation():
+    selectionneur = FauxSelectionneur(
+        SelectionFiche(fiche_id="F1", citation="Texte un.")
+    )
+    etat = {"question_recherche": "passeport", "candidats": CANDIDATS}
+
+    resultat = selection_node(etat, selectionneur)
+
+    assert resultat == {"fiche_choisie_id": "F1", "citation": "Texte un."}
+
+
+def test_selection_envoie_les_messages_construits():
+    selectionneur = FauxSelectionneur(
+        SelectionFiche(fiche_id="F1", citation="Texte un.")
+    )
+    etat = {"question_recherche": "passeport", "candidats": CANDIDATS}
+
+    selection_node(etat, selectionneur)
+
+    assert selectionneur.messages_recus == construire_messages(etat)
