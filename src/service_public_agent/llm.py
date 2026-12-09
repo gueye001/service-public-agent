@@ -1,8 +1,9 @@
-"""Fabrique des modèles de langage : Ollama en développement, Groq en production."""
+"""Fabriques des modèles : LLM (Ollama en développement, Groq en production) et embeddings."""
 
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_groq import ChatGroq
-from langchain_ollama import ChatOllama
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 from service_public_agent.config import settings
 
@@ -23,4 +24,10 @@ def get_llm(model: str) -> BaseChatModel:
         temperature=0,
         num_predict=MAX_TOKENS,
         reasoning=False,
+    )
+
+
+def get_embeddings() -> Embeddings:
+    return OllamaEmbeddings(
+        model=settings.embedding_model, base_url=settings.ollama_base_url
     )

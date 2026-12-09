@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")
     groq_model: str = "llama-3.3-70b-versatile"
 
-    embedding_model: str = "BAAI/bge-m3"
+    embedding_model: str = "bge-m3"
     chroma_dir: str = "chroma_db"
     top_k: int = 5
 

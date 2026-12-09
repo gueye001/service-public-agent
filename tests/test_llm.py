@@ -1,9 +1,9 @@
 from langchain_groq import ChatGroq
-from langchain_ollama import ChatOllama
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 from pydantic import SecretStr
 
 from service_public_agent.config import settings
-from service_public_agent.llm import get_llm
+from service_public_agent.llm import get_embeddings, get_llm
 
 
 def test_dev_utilise_ollama(monkeypatch):
@@ -24,3 +24,10 @@ def test_prod_utilise_groq(monkeypatch):
 
     assert isinstance(llm, ChatGroq)
     assert llm.model_name == settings.groq_model
+
+
+def test_embeddings_utilise_ollama():
+    embeddings = get_embeddings()
+
+    assert isinstance(embeddings, OllamaEmbeddings)
+    assert embeddings.model == settings.embedding_model
