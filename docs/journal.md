@@ -59,7 +59,7 @@ pour la sélection) ; `ENV=prod` → Groq. Pas de GPU NVIDIA, 32 Go de RAM.
 `pyproject.toml`, LangGraph, langchain-core, Pydantic, pytest, Ruff, Space Hugging Face (Docker).
 
 **ADR-005 — Recherche.** Vector store LangChain + Chroma, embeddings BGE-M3, filtre par thème.
-La comparaison avec la v1 est reportée.
+La comparaison avec la v1 est reportée. *Filtre par thème abandonné : voir l'ADR-018.*
 
 **ADR-006 — Environnement.** VS Code en local, terminal PowerShell.
 
@@ -148,6 +148,19 @@ production (Ollama dans l'image Docker ou `sentence-transformers`) sera choisie 
 demande `top_k × MORCEAUX_PAR_FICHE` morceaux (5 × 4 = 20), car plusieurs morceaux viennent souvent
 de la même fiche, puis `regrouper_par_fiche` garde le meilleur morceau de chaque `doc_id`, au plus
 `top_k` fiches, avec score = 1 − distance. Le texte d'un candidat est ce meilleur morceau.
+*Filtre de thème et valeur de `MORCEAUX_PAR_FICHE` remplacés par l'ADR-018.*
+
+**ADR-018 — Recherche sans filtre de thème, 50 morceaux.** Expérience sur 6 questions, une variable à
+la fois : A (filtre, k = 20), B (sans filtre, k = 20), C (sans filtre, k = 50). Le filtre ne gagne
+jamais (2 égalités, 4 défaites) : l'analyse se trompe de thème sur 3 questions sur 6 (carte grise →
+`papiers`, loyer → `associations`, licenciement → `social_sante`) et le filtre exclut alors la bonne
+fiche, que la recherche sans filtre trouve en tête. Passer de k = 20 à k = 50 ne change pas les
+3 premières fiches mais garantit 5 fiches (passeport : 2 → 5, naissance : 3 → 5), pour un coût
+négligeable (0,07 à 0,11 s). Décision : plus de filtre (`construire_filtre` et ses tests supprimés,
+visibles dans l'historique Git au commit `35698f9`) ; `MORCEAUX_PAR_FICHE = 10`. Les métadonnées
+`theme_xxx` restent dans Chroma et le champ `theme` dans l'état, pour un usage futur sans exclusion
+(par exemple un reclassement). Leçon : le filtre avait été décidé avant d'avoir des données
+(ADR-005) ; la mesure l'a invalidé.
 
 ---
 
@@ -169,6 +182,8 @@ de la même fiche, puis `regrouper_par_fiche` garde le meilleur morceau de chaqu
 | 2026-12-09 | BGE-M3 via Ollama contre le vecteur du dataset (`F1_1`) | similarité 1,0 ; 7,63 s à froid ; question 0,06 s à chaud |
 | 2026-12-09 | Graphe réel, « Comment renouveler mon passeport ? » | 14,43 s à froid ; `demarche`, `papiers` ; 1er candidat F21091 « Renouvellement du passeport d'un majeur » (0,790) ; **2 candidats seulement** |
 | 2026-12-09 | Graphe réel, « Comment déclarer un changement d'adresse ? » | 5,85 s à chaud ; `papiers` ; candidats hors sujet (0,65-0,67 : changement de prénom, de destination d'un bâtiment…) |
+| 2026-12-09 | Ablation du filtre (6 questions, A/B/C, voir ADR-018) | filtre : 0 victoire, 2 égalités, 4 défaites ; k = 50 : toujours 5 fiches |
+| 2026-12-09 | Latence par étape (même expérience) | analyse : 10,19 s à froid, 1,62 à 3,57 s à chaud ; recherche : 6,48 s à froid, 0,07 à 0,30 s à chaud (avec filtre : 0,17 à 0,21 s) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -185,12 +200,10 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 - **Qualité de l'analyse** : vérifiée sur 3 questions seulement ; un jeu d'évaluation reste à construire.
 - **Nœuds factices** : `retrieval` et `selection` utilisent encore des règles factices.
 - **Périmètre** : les fiches réservées aux Professionnels (668) ne sont pas couvertes.
-- **Fiches longues** : 20 morceaux (`top_k × MORCEAUX_PAR_FICHE`) peuvent venir de 2 fiches seulement ;
-  on obtient alors moins de `top_k` candidats (passeport : 2).
-- **Filtre de thème strict** : si l'analyse se trompe de thème, la bonne fiche est exclue avant la
-  recherche (hypothèse pour « changement d'adresse », à vérifier par ablation).
-- **Latence à chaud de 5,85 s** pour le graphe, non expliquée par l'analyse (1,5 s) et la
-  vectorisation (0,06 s) : mesurer les `timings` par nœud.
+- **Classification par thème peu fiable** : 3 erreurs sur 6 questions (ADR-018). Sans effet sur la
+  recherche depuis la suppression du filtre, mais à corriger avant toute réutilisation du thème.
+- **Latence dominée par l'analyse** : à chaud, analyse 1,6 à 3,6 s, recherche 0,07 à 0,3 s ; à froid,
+  analyse 10,2 s et première recherche 6,5 s (chargement des modèles et de la base).
 - **Poids de `chromadb`** : 51 bibliothèques (dont `onnxruntime`, `opentelemetry`) et environ 4 s de
   chargement à froid ; à surveiller pour l'image Docker et la latence de démarrage.
 
@@ -219,17 +232,17 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.4b | `construire_filtre` : thème → filtre Chroma, pas de filtre pour `autre` ou `None` (TDD, 3 tests) | `35698f9` |
 | 8.4c | `regrouper_par_fiche` : meilleur morceau par `doc_id`, au plus `top_k` fiches, score = 1 − distance (TDD, 5 tests) | `35aa1db` |
 | 8.4d | Vrai `retrieval_node` (vector store injecté, `MORCEAUX_PAR_FICHE`, 3 tests) ; ADR-017 ; pas encore branché dans le graphe | `52f9ffa` |
-| 8.4e | `retrieval_node` branché dans `build_graph` (`vector_store` injecté, fixture `VectorStoreDeuxFiches`) ; premier essai réel de bout en bout | *à venir* |
+| 8.4e | `retrieval_node` branché dans `build_graph` (`vector_store` injecté, fixture `VectorStoreDeuxFiches`) ; premier essai réel de bout en bout | `8ab91ae` |
+| 8.5 | Expérience filtre et k ; suppression du filtre de thème, `MORCEAUX_PAR_FICHE = 10` ; ADR-018 | `dfb287a` |
 
-Tests : 53 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 11, validation 4).
+Tests : 50 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 8, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
 1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Expériences sur la recherche : ablation du filtre de thème, valeur de `MORCEAUX_PAR_FICHE`,
-   mesure des `timings` par nœud.
+2. Mesure des `timings` par nœud dans le graphe (champ `timings` de l'état).
 3. Vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
 5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
