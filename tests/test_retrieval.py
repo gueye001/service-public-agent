@@ -3,22 +3,9 @@ from langchain_core.documents import Document
 from service_public_agent.config import settings
 from service_public_agent.nodes.retrieval import (
     MORCEAUX_PAR_FICHE,
-    construire_filtre,
     regrouper_par_fiche,
     retrieval_node,
 )
-
-
-def test_theme_connu_donne_un_filtre():
-    assert construire_filtre("logement") == {"theme_logement": True}
-
-
-def test_theme_autre_ne_filtre_pas():
-    assert construire_filtre("autre") is None
-
-
-def test_theme_absent_ne_filtre_pas():
-    assert construire_filtre(None) is None
 
 
 def resultat(doc_id, distance, texte="Texte."):
@@ -71,18 +58,18 @@ class FauxVectorStore:
         return self.resultats
 
 
-def test_retrieval_cherche_la_question_avec_le_filtre():
+def test_retrieval_cherche_la_question_sans_filtre():
     vector_store = FauxVectorStore([])
     retrieval_node(
         {"question_recherche": "perte passeport", "theme": "papiers"}, vector_store
     )
     assert vector_store.appel["requete"] == "perte passeport"
-    assert vector_store.appel["filter"] == {"theme_papiers": True}
+    assert vector_store.appel["filter"] is None
 
 
 def test_retrieval_demande_plus_de_morceaux_que_de_fiches():
     vector_store = FauxVectorStore([])
-    retrieval_node({"question_recherche": "question", "theme": "autre"}, vector_store)
+    retrieval_node({"question_recherche": "question"}, vector_store)
     assert vector_store.appel["k"] == settings.top_k * MORCEAUX_PAR_FICHE
 
 
@@ -90,7 +77,5 @@ def test_retrieval_renvoie_les_fiches_regroupees():
     vector_store = FauxVectorStore(
         [resultat("F1", 0.1), resultat("F1", 0.2), resultat("F2", 0.3)]
     )
-    etat = retrieval_node(
-        {"question_recherche": "question", "theme": "autre"}, vector_store
-    )
+    etat = retrieval_node({"question_recherche": "question"}, vector_store)
     assert [candidat["id"] for candidat in etat["candidats"]] == ["F1", "F2"]

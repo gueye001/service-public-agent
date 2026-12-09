@@ -7,15 +7,9 @@ from langchain_core.vectorstores import VectorStore
 from service_public_agent.config import settings
 from service_public_agent.ingestion import NOM_COLLECTION
 from service_public_agent.llm import get_embeddings
-from service_public_agent.state import AgentState, FicheCandidate, Theme
+from service_public_agent.state import AgentState, FicheCandidate
 
-MORCEAUX_PAR_FICHE = 4
-
-
-def construire_filtre(theme: Theme | None) -> dict | None:
-    if theme is None or theme == "autre":
-        return None
-    return {f"theme_{theme}": True}
+MORCEAUX_PAR_FICHE = 10
 
 
 def regrouper_par_fiche(
@@ -40,9 +34,7 @@ def regrouper_par_fiche(
 
 def retrieval_node(state: AgentState, vector_store: VectorStore) -> dict:
     resultats = vector_store.similarity_search_with_score(
-        state["question_recherche"],
-        k=settings.top_k * MORCEAUX_PAR_FICHE,
-        filter=construire_filtre(state.get("theme")),
+        state["question_recherche"], k=settings.top_k * MORCEAUX_PAR_FICHE
     )
     return {"candidats": regrouper_par_fiche(resultats, settings.top_k)}
 
