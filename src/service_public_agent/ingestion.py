@@ -9,6 +9,7 @@ from chromadb import Collection
 from service_public_agent.state import Theme
 
 TAILLE_LOT = 1000
+NOM_COLLECTION = "fiches"
 
 THEMES_OFFICIELS: dict[str, Theme] = {
     "Papiers - Citoyenneté - Élections": "papiers",
