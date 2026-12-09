@@ -1,9 +1,12 @@
 """Nœud de recherche : fiches candidates depuis la base vectorielle."""
 
+from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.vectorstores import VectorStore
 
 from service_public_agent.config import settings
+from service_public_agent.ingestion import NOM_COLLECTION
+from service_public_agent.llm import get_embeddings
 from service_public_agent.state import AgentState, FicheCandidate, Theme
 
 MORCEAUX_PAR_FICHE = 4
@@ -42,3 +45,11 @@ def retrieval_node(state: AgentState, vector_store: VectorStore) -> dict:
         filter=construire_filtre(state.get("theme")),
     )
     return {"candidats": regrouper_par_fiche(resultats, settings.top_k)}
+
+
+def creer_vector_store() -> VectorStore:
+    return Chroma(
+        collection_name=NOM_COLLECTION,
+        persist_directory=settings.chroma_dir,
+        embedding_function=get_embeddings(),
+    )

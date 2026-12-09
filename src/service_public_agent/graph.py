@@ -7,6 +7,7 @@ from langgraph.types import interrupt
 
 from service_public_agent.config import settings
 from service_public_agent.nodes.analyse import analyse_node, creer_analyseur
+from service_public_agent.nodes.retrieval import creer_vector_store, retrieval_node
 from service_public_agent.state import AgentState
 
 
@@ -17,27 +18,6 @@ def clarify_node(state: AgentState) -> dict:
         "question_clarification": question_clarification,
         "precision_utilisateur": precision,
         "question_recherche": f"{state['question']} {precision}",
-    }
-
-
-def retrieval_node(state: AgentState) -> dict:
-    return {
-        "candidats": [
-            {
-                "id": "fiche_1",
-                "titre": "Titre de la fiche 1",
-                "texte": "Texte de la fiche 1",
-                "url": "https://www.service-public.fr/fiche_1",
-                "score": 0.9,
-            },
-            {
-                "id": "fiche_2",
-                "titre": "Titre de la fiche 2",
-                "texte": "Texte de la fiche 2",
-                "url": "https://www.service-public.fr/fiche_2",
-                "score": 0.8,
-            },
-        ]
     }
 
 
@@ -116,15 +96,17 @@ def route_apres_validation(state: AgentState) -> str:
     return "escalade"
 
 
-def build_graph(checkpointer=None, analyseur=None):
+def build_graph(checkpointer=None, analyseur=None, vector_store=None):
     if analyseur is None:
         analyseur = creer_analyseur()
+    if vector_store is None:
+        vector_store = creer_vector_store()
 
     graph = StateGraph(AgentState)
 
     graph.add_node("analyse", partial(analyse_node, analyseur=analyseur))
     graph.add_node("clarify", clarify_node)
-    graph.add_node("retrieval", retrieval_node)
+    graph.add_node("retrieval", partial(retrieval_node, vector_store=vector_store))
     graph.add_node("selection", selection_node)
     graph.add_node("validation", validation_node)
     graph.add_node("reponse", reponse_node)
