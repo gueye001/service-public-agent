@@ -1,8 +1,14 @@
 """Préparation des fiches du dataset service-public pour la base vectorielle."""
 
 import json
+from collections.abc import Iterable
+from itertools import batched
+
+from chromadb import Collection
 
 from service_public_agent.state import Theme
+
+TAILLE_LOT = 1000
 
 THEMES_OFFICIELS: dict[str, Theme] = {
     "Papiers - Citoyenneté - Élections": "papiers",
@@ -43,3 +49,23 @@ def preparer_ligne(ligne: dict) -> dict:
             **themes,
         },
     }
+
+
+def remplir_collection(
+    collection: Collection, lignes: Iterable[dict], taille_lot: int = TAILLE_LOT
+) -> int:
+    entrees = (
+        preparer_ligne(ligne)
+        for ligne in lignes
+        if est_pour_particuliers(ligne["audience"])
+    )
+    total = 0
+    for lot in batched(entrees, taille_lot):
+        collection.upsert(
+            ids=[entree["id"] for entree in lot],
+            embeddings=[entree["embedding"] for entree in lot],
+            documents=[entree["document"] for entree in lot],
+            metadatas=[entree["metadata"] for entree in lot],
+        )
+        total += len(lot)
+    return total
