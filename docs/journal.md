@@ -134,6 +134,13 @@ lot en mémoire à la fois. `chromadb` et `langchain-chroma` sont des dépendanc
 `uv run --group ingestion python scripts/ingerer.py`. La base (`chroma_db/`) n'est pas versionnée :
 on publie le script qui la reconstruit.
 
+**ADR-016 — Vectoriser la question avec Ollama en développement.** Ollama propose `bge-m3`.
+Expérience : le `chunk_text` de `F1_1` vectorisé par Ollama a une similarité cosinus de 1,0 avec le
+vecteur du dataset (1024 dimensions des deux côtés) ; une question est vectorisée en 0,06 s à chaud
+(7,6 s à froid, chargement du modèle). Décision : `embedding_model = "bge-m3"` via Ollama en
+développement, à travers une fabrique `get_embeddings()` (comme `get_llm`). La solution de
+production (Ollama dans l'image Docker ou `sentence-transformers`) sera choisie au déploiement.
+
 ---
 
 ## 3. Mesures
@@ -151,6 +158,7 @@ on publie le script qui la reconstruit.
 | 2026-12-09 | Suite de tests après l'ajout de `chromadb` | 4,96 s à froid, 0,80 s à chaud (chargement de `chromadb`) |
 | 2026-12-09 | Ingestion (`scripts/ingerer.py`) | 27 618 morceaux Particuliers, moins d'une minute (dataset déjà en cache), base de 324 Mo |
 | 2026-12-09 | Recherche avec le vecteur de `F1_1` | sans filtre : `F1_1` 1,0, `F1_2` 0,969, `F1_3` 0,955 ; avec `theme_logement` : `F22158_1` 0,582, `F10752_2` 0,58 |
+| 2026-12-09 | BGE-M3 via Ollama contre le vecteur du dataset (`F1_1`) | similarité 1,0 ; 7,63 s à froid ; question 0,06 s à chaud |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -191,8 +199,9 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.3b | `est_pour_particuliers` : filtre sur la colonne `audience` (TDD, 4 tests) | `e92f514` |
 | 8.3c | `preparer_ligne` : ligne du dataset → entrée Chroma (TDD, 5 tests), ADR-014 | `258d465` |
 | 8.3d | `langchain-chroma`, `chromadb` ; `remplir_collection` (lots, `upsert`, 5 tests avec Chroma en mémoire) ; script d'ingestion ; ADR-015 | `0d52369`, `df9641f`, `526ae46` |
+| 8.4a | Expérience BGE-M3 via Ollama ; `embedding_model = "bge-m3"` ; fabrique `get_embeddings()` (1 test) ; ADR-016 | `2188d18` |
 
-Tests : 41 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 2, validation 4).
+Tests : 42 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, validation 4).
 
 ---
 
