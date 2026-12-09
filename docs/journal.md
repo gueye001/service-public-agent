@@ -168,6 +168,15 @@ réducteur `operator.or_` du champ `timings` fusionne les durées. Les nœuds eu
 et tout nouveau nœud ajouté au dictionnaire `noeuds` est chronométré automatiquement. Une étape
 traversée deux fois (boucle sélection-validation) garde la durée de son dernier passage.
 
+**ADR-020 — Vrai `selection_node`.** `qwen3:8b` en sortie structurée (`SelectionFiche` : `fiche_id`,
+`citation`), sélectionneur injecté (comme l'analyseur, ADR-011). `construire_messages` envoie les
+règles (recopier mot pour mot, ne jamais reformuler), la question et les fiches au format
+`[id] titre` puis texte ; après un refus de la validation, le message d'erreur est ajouté pour que
+le modèle se corrige. `fiche_id` reste un `str` (les identifiants changent à chaque question) : la
+validation vérifie qu'il fait partie des candidats. Les règles factices de sélection quittent
+`graph.py` pour `SelectionneurParMotsCles` dans `conftest.py` ; une fixture `composants` regroupe
+les trois faux composants (`build_graph(**composants)`).
+
 ---
 
 ## 3. Mesures
@@ -193,6 +202,10 @@ traversée deux fois (boucle sélection-validation) garde la durée de son derni
 | 2026-12-09 | `timings` du graphe réel, « passeport » (à froid) | total 15,26 s : analyse 10,12 s, retrieval 5,14 s, autres ~0 s |
 | 2026-12-09 | `timings`, « loyer » (à chaud) | total 3,81 s : analyse 3,68 s (97 %), retrieval 0,13 s |
 | 2026-12-09 | `timings`, « météo » (hors sujet) | total 1,48 s : analyse 1,48 s, reponse ~0 s (pas de recherche) |
+| 2026-12-09 | Graphe entièrement réel, « passeport » | `repondu` en 1 tentative mais **mauvaise fiche** : F37904 « Je vis à l'étranger » (cas Canada, Portugal) au lieu de F21091, pourtant 1re de la recherche ; total 18,13 s dont sélection 12,02 s |
+| 2026-12-09 | Graphe entièrement réel, « loyer » | `repondu`, F38531 (aides pour payer son loyer), citation pertinente ; total 17,72 s dont sélection 11,78 s |
+| 2026-12-09 | Graphe entièrement réel, « naissance » | **escalade** après 2 tentatives : « La citation n'existe pas mot pour mot dans la fiche F31217 » ; sélection 12,98 s (dernier passage seulement) |
+| 2026-12-09 | Recherche dans le graphe complet | 2,2 à 2,6 s au lieu de 0,13 s (hypothèse : Ollama décharge et recharge `bge-m3` entre les modèles) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -213,6 +226,13 @@ le cas général), et attribution de ces informations à service-public.fr (hall
   recherche depuis la suppression du filtre, mais à corriger avant toute réutilisation du thème.
 - **Latence dominée par l'analyse** : à chaud, analyse 1,6 à 3,6 s, recherche 0,07 à 0,3 s ; à froid,
   analyse 10,2 s et première recherche 6,5 s (chargement des modèles et de la base).
+- **Validation de l'exactitude, pas de la pertinence** : une citation exacte peut venir d'une fiche
+  qui ne répond pas à la question (passeport → F37904, cas des Français à l'étranger).
+- **Citations refusées alors qu'elles semblent justes** (naissance) : phrase recopiée depuis une autre
+  fiche, ou différence invisible comme une espace insécable ; à vérifier sur le texte de F31217.
+- **Latence d'environ 18 s par question**, dont environ 12 s pour la sélection (`qwen3:8b`).
+- **Chronométrage des boucles** : une étape traversée deux fois ne garde que sa dernière durée ; le
+  total sous-estime le coût des nouvelles tentatives (environ 31 s réels pour « naissance »).
 - **Démarrage à froid d'environ 15 s** (chargement des modèles et de la base) : prévoir un appel de
   préchauffage au démarrage du serveur lors du déploiement.
 - **Durée de l'analyse variable** (1,5 à 3,7 s à chaud selon la question) : cause à étudier.
@@ -247,16 +267,20 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.4e | `retrieval_node` branché dans `build_graph` (`vector_store` injecté, fixture `VectorStoreDeuxFiches`) ; premier essai réel de bout en bout | `8ab91ae` |
 | 8.5 | Expérience filtre et k ; suppression du filtre de thème, `MORCEAUX_PAR_FICHE = 10` ; ADR-018 | `dfb287a` |
 | 8.6 | `chronometrer` (2 tests) ; chaque nœud chronométré dans `build_graph` (1 test) ; ADR-019 | `e7dce12` |
+| 8.7 | Vrai `selection_node` : `construire_messages` (4 tests), nœud et sortie structurée (2 tests), branchement, fixture `composants` ; premier essai entièrement réel ; ADR-020 | `1be1179`, `a50f4e2`, `c48dae8` |
 
-Tests : 53 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, retrieval 8, validation 4).
+Tests : 59 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, retrieval 8, sélection 6, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
-1. Vrai `selection_node` (`qwen3:8b`, sortie structurée : identifiant de fiche et citation), avec
-   mesure de son coût grâce aux `timings`.
-2. Jeu d'évaluation (analyse et recherche : quelques dizaines de questions avec la fiche attendue).
-3. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
-4. CLI, benchmark, FastAPI, préchauffage au démarrage, déploiement.
-5. README avec une section « Limites connues ».
+1. Citation refusée (naissance) : comparer avec le texte réel de F31217 et F961 ; normaliser les
+   espaces si c'est la cause.
+2. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
+3. Pertinence de la sélection : améliorer le prompt, puis jeu d'évaluation (questions avec la fiche
+   attendue) pour mesurer analyse, recherche et sélection.
+4. Latence : essayer `qwen3:4b` pour la sélection et comparer qualité et temps.
+5. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
+6. CLI, benchmark, FastAPI, préchauffage au démarrage, déploiement.
+7. README avec une section « Limites connues ».
