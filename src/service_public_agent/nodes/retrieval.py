@@ -1,8 +1,12 @@
 """Nœud de recherche : fiches candidates depuis la base vectorielle."""
 
 from langchain_core.documents import Document
+from langchain_core.vectorstores import VectorStore
 
-from service_public_agent.state import FicheCandidate, Theme
+from service_public_agent.config import settings
+from service_public_agent.state import AgentState, FicheCandidate, Theme
+
+MORCEAUX_PAR_FICHE = 4
 
 
 def construire_filtre(theme: Theme | None) -> dict | None:
@@ -29,3 +33,12 @@ def regrouper_par_fiche(
         if len(candidats) == top_k:
             break
     return list(candidats.values())
+
+
+def retrieval_node(state: AgentState, vector_store: VectorStore) -> dict:
+    resultats = vector_store.similarity_search_with_score(
+        state["question_recherche"],
+        k=settings.top_k * MORCEAUX_PAR_FICHE,
+        filter=construire_filtre(state.get("theme")),
+    )
+    return {"candidats": regrouper_par_fiche(resultats, settings.top_k)}
