@@ -141,6 +141,14 @@ vecteur du dataset (1024 dimensions des deux côtés) ; une question est vectori
 développement, à travers une fabrique `get_embeddings()` (comme `get_llm`). La solution de
 production (Ollama dans l'image Docker ou `sentence-transformers`) sera choisie au déploiement.
 
+**ADR-017 — Conception de `retrieval_node`.** Le nœud reçoit un `VectorStore` LangChain injecté
+(comme l'analyseur, ADR-011) : un faux objet dans les tests, `Chroma` en production. Il cherche
+`question_recherche` (qui contient la précision après une clarification), avec le filtre de
+`construire_filtre` (aucun filtre pour `autre` ou un thème absent, sinon `theme_xxx: True`). Il
+demande `top_k × MORCEAUX_PAR_FICHE` morceaux (5 × 4 = 20), car plusieurs morceaux viennent souvent
+de la même fiche, puis `regrouper_par_fiche` garde le meilleur morceau de chaque `doc_id`, au plus
+`top_k` fiches, avec score = 1 − distance. Le texte d'un candidat est ce meilleur morceau.
+
 ---
 
 ## 3. Mesures
@@ -202,8 +210,9 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.4a | Expérience BGE-M3 via Ollama ; `embedding_model = "bge-m3"` ; fabrique `get_embeddings()` (1 test) ; ADR-016 | `2188d18` |
 | 8.4b | `construire_filtre` : thème → filtre Chroma, pas de filtre pour `autre` ou `None` (TDD, 3 tests) | `35698f9` |
 | 8.4c | `regrouper_par_fiche` : meilleur morceau par `doc_id`, au plus `top_k` fiches, score = 1 − distance (TDD, 5 tests) | `35aa1db` |
+| 8.4d | Vrai `retrieval_node` (vector store injecté, `MORCEAUX_PAR_FICHE`, 3 tests) ; ADR-017 ; pas encore branché dans le graphe | `52f9ffa` |
 
-Tests : 50 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 8, validation 4).
+Tests : 53 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 11, validation 4).
 
 ---
 
