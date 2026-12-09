@@ -162,6 +162,12 @@ visibles dans l'historique Git au commit `35698f9`) ; `MORCEAUX_PAR_FICHE = 10`.
 (par exemple un reclassement). Leçon : le filtre avait été décidé avant d'avoir des données
 (ADR-005) ; la mesure l'a invalidé.
 
+**ADR-019 — Chronométrage des nœuds.** Une fonction `chronometrer(nom, noeud)` (module `chrono.py`)
+enveloppe chaque nœud dans `build_graph` et ajoute `{"timings": {nom: durée}}` à son résultat ; le
+réducteur `operator.or_` du champ `timings` fusionne les durées. Les nœuds eux-mêmes ne changent pas,
+et tout nouveau nœud ajouté au dictionnaire `noeuds` est chronométré automatiquement. Une étape
+traversée deux fois (boucle sélection-validation) garde la durée de son dernier passage.
+
 ---
 
 ## 3. Mesures
@@ -184,6 +190,9 @@ visibles dans l'historique Git au commit `35698f9`) ; `MORCEAUX_PAR_FICHE = 10`.
 | 2026-12-09 | Graphe réel, « Comment déclarer un changement d'adresse ? » | 5,85 s à chaud ; `papiers` ; candidats hors sujet (0,65-0,67 : changement de prénom, de destination d'un bâtiment…) |
 | 2026-12-09 | Ablation du filtre (6 questions, A/B/C, voir ADR-018) | filtre : 0 victoire, 2 égalités, 4 défaites ; k = 50 : toujours 5 fiches |
 | 2026-12-09 | Latence par étape (même expérience) | analyse : 10,19 s à froid, 1,62 à 3,57 s à chaud ; recherche : 6,48 s à froid, 0,07 à 0,30 s à chaud (avec filtre : 0,17 à 0,21 s) |
+| 2026-12-09 | `timings` du graphe réel, « passeport » (à froid) | total 15,26 s : analyse 10,12 s, retrieval 5,14 s, autres ~0 s |
+| 2026-12-09 | `timings`, « loyer » (à chaud) | total 3,81 s : analyse 3,68 s (97 %), retrieval 0,13 s |
+| 2026-12-09 | `timings`, « météo » (hors sujet) | total 1,48 s : analyse 1,48 s, reponse ~0 s (pas de recherche) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -204,6 +213,9 @@ le cas général), et attribution de ces informations à service-public.fr (hall
   recherche depuis la suppression du filtre, mais à corriger avant toute réutilisation du thème.
 - **Latence dominée par l'analyse** : à chaud, analyse 1,6 à 3,6 s, recherche 0,07 à 0,3 s ; à froid,
   analyse 10,2 s et première recherche 6,5 s (chargement des modèles et de la base).
+- **Démarrage à froid d'environ 15 s** (chargement des modèles et de la base) : prévoir un appel de
+  préchauffage au démarrage du serveur lors du déploiement.
+- **Durée de l'analyse variable** (1,5 à 3,7 s à chaud selon la question) : cause à étudier.
 - **Poids de `chromadb`** : 51 bibliothèques (dont `onnxruntime`, `opentelemetry`) et environ 4 s de
   chargement à froid ; à surveiller pour l'image Docker et la latence de démarrage.
 
@@ -234,16 +246,17 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.4d | Vrai `retrieval_node` (vector store injecté, `MORCEAUX_PAR_FICHE`, 3 tests) ; ADR-017 ; pas encore branché dans le graphe | `52f9ffa` |
 | 8.4e | `retrieval_node` branché dans `build_graph` (`vector_store` injecté, fixture `VectorStoreDeuxFiches`) ; premier essai réel de bout en bout | `8ab91ae` |
 | 8.5 | Expérience filtre et k ; suppression du filtre de thème, `MORCEAUX_PAR_FICHE = 10` ; ADR-018 | `dfb287a` |
+| 8.6 | `chronometrer` (2 tests) ; chaque nœud chronométré dans `build_graph` (1 test) ; ADR-019 | `e7dce12` |
 
-Tests : 50 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 8, validation 4).
+Tests : 53 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, retrieval 8, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
-1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Mesure des `timings` par nœud dans le graphe (champ `timings` de l'état).
-3. Vrai `selection_node`.
-4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
-5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
-6. README avec une section « Limites connues ».
+1. Vrai `selection_node` (`qwen3:8b`, sortie structurée : identifiant de fiche et citation), avec
+   mesure de son coût grâce aux `timings`.
+2. Jeu d'évaluation (analyse et recherche : quelques dizaines de questions avec la fiche attendue).
+3. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
+4. CLI, benchmark, FastAPI, préchauffage au démarrage, déploiement.
+5. README avec une section « Limites connues ».
