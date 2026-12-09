@@ -1,4 +1,4 @@
-from service_public_agent.ingestion import convertir_themes
+from service_public_agent.ingestion import convertir_themes, est_pour_particuliers
 
 
 def test_theme_repete_compte_une_fois():
@@ -26,3 +26,19 @@ def test_aucun_theme_connu_donne_autre():
 
 def test_theme_absent_donne_autre():
     assert convertir_themes(None) == ["autre"]
+
+
+def test_audience_particuliers_gardee():
+    assert est_pour_particuliers("Particuliers") is True
+
+
+def test_audience_mixte_gardee():
+    assert est_pour_particuliers("Particuliers, Professionnels") is True
+
+
+def test_audience_professionnels_exclue():
+    assert est_pour_particuliers("Professionnels") is False
+
+
+def test_audience_absente_exclue():
+    assert est_pour_particuliers(None) is False

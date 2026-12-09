@@ -22,3 +22,7 @@ def convertir_themes(texte: str | None) -> list[Theme]:
         return ["autre"]
     themes = [theme for nom, theme in THEMES_OFFICIELS.items() if nom in texte]
     return themes or ["autre"]
+
+
+def est_pour_particuliers(audience: str | None) -> bool:
+    return "Particuliers" in (audience or "")
