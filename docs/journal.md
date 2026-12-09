@@ -167,6 +167,8 @@ de la même fiche, puis `regrouper_par_fiche` garde le meilleur morceau de chaqu
 | 2026-12-09 | Ingestion (`scripts/ingerer.py`) | 27 618 morceaux Particuliers, moins d'une minute (dataset déjà en cache), base de 324 Mo |
 | 2026-12-09 | Recherche avec le vecteur de `F1_1` | sans filtre : `F1_1` 1,0, `F1_2` 0,969, `F1_3` 0,955 ; avec `theme_logement` : `F22158_1` 0,582, `F10752_2` 0,58 |
 | 2026-12-09 | BGE-M3 via Ollama contre le vecteur du dataset (`F1_1`) | similarité 1,0 ; 7,63 s à froid ; question 0,06 s à chaud |
+| 2026-12-09 | Graphe réel, « Comment renouveler mon passeport ? » | 14,43 s à froid ; `demarche`, `papiers` ; 1er candidat F21091 « Renouvellement du passeport d'un majeur » (0,790) ; **2 candidats seulement** |
+| 2026-12-09 | Graphe réel, « Comment déclarer un changement d'adresse ? » | 5,85 s à chaud ; `papiers` ; candidats hors sujet (0,65-0,67 : changement de prénom, de destination d'un bâtiment…) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -183,6 +185,12 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 - **Qualité de l'analyse** : vérifiée sur 3 questions seulement ; un jeu d'évaluation reste à construire.
 - **Nœuds factices** : `retrieval` et `selection` utilisent encore des règles factices.
 - **Périmètre** : les fiches réservées aux Professionnels (668) ne sont pas couvertes.
+- **Fiches longues** : 20 morceaux (`top_k × MORCEAUX_PAR_FICHE`) peuvent venir de 2 fiches seulement ;
+  on obtient alors moins de `top_k` candidats (passeport : 2).
+- **Filtre de thème strict** : si l'analyse se trompe de thème, la bonne fiche est exclue avant la
+  recherche (hypothèse pour « changement d'adresse », à vérifier par ablation).
+- **Latence à chaud de 5,85 s** pour le graphe, non expliquée par l'analyse (1,5 s) et la
+  vectorisation (0,06 s) : mesurer les `timings` par nœud.
 - **Poids de `chromadb`** : 51 bibliothèques (dont `onnxruntime`, `opentelemetry`) et environ 4 s de
   chargement à froid ; à surveiller pour l'image Docker et la latence de démarrage.
 
@@ -211,6 +219,7 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.4b | `construire_filtre` : thème → filtre Chroma, pas de filtre pour `autre` ou `None` (TDD, 3 tests) | `35698f9` |
 | 8.4c | `regrouper_par_fiche` : meilleur morceau par `doc_id`, au plus `top_k` fiches, score = 1 − distance (TDD, 5 tests) | `35aa1db` |
 | 8.4d | Vrai `retrieval_node` (vector store injecté, `MORCEAUX_PAR_FICHE`, 3 tests) ; ADR-017 ; pas encore branché dans le graphe | `52f9ffa` |
+| 8.4e | `retrieval_node` branché dans `build_graph` (`vector_store` injecté, fixture `VectorStoreDeuxFiches`) ; premier essai réel de bout en bout | *à venir* |
 
 Tests : 53 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, retrieval 11, validation 4).
 
@@ -219,8 +228,8 @@ Tests : 53 (analyse 2, config 7, graphe 6, ingestion 15, remplissage 5, LLM 3, r
 ## 6. Prochaines étapes
 
 1. Jeu d'évaluation de `analyse_node` (quelques dizaines de questions avec la réponse attendue).
-2. Vrai `retrieval_node` (8.4) : vectoriser la question avec BGE-M3, chercher dans Chroma avec le
-   filtre de thème, regrouper les morceaux par `doc_id`, construire les `FicheCandidate`.
+2. Expériences sur la recherche : ablation du filtre de thème, valeur de `MORCEAUX_PAR_FICHE`,
+   mesure des `timings` par nœud.
 3. Vrai `selection_node`.
 4. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
 5. Mesure des `timings`, CLI, benchmark, FastAPI, déploiement.
