@@ -206,6 +206,9 @@ les trois faux composants (`build_graph(**composants)`).
 | 2026-12-09 | Graphe entièrement réel, « loyer » | `repondu`, F38531 (aides pour payer son loyer), citation pertinente ; total 17,72 s dont sélection 11,78 s |
 | 2026-12-09 | Graphe entièrement réel, « naissance » | **escalade** après 2 tentatives : « La citation n'existe pas mot pour mot dans la fiche F31217 » ; sélection 12,98 s (dernier passage seulement) |
 | 2026-12-09 | Recherche dans le graphe complet | 2,2 à 2,6 s au lieu de 0,13 s (hypothèse : Ollama décharge et recharge `bge-m3` entre les modèles) |
+| 2026-12-10 | Réponse finale, « loyer » | F38531, citation sur l'aide au logement (APL, ALS, ALF), lien vers la fiche : correct |
+| 2026-12-10 | Réponse finale, « carte grise d'occasion » | **mauvaise fiche** : F1480 « Carte grise : hériter d'un véhicule » au lieu de F1050 « immatriculer un véhicule d'occasion », pourtant 1re de la recherche |
+| 2026-12-10 | Réponse finale, « météo » | refus poli |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -226,6 +229,10 @@ le cas général), et attribution de ces informations à service-public.fr (hall
   recherche depuis la suppression du filtre, mais à corriger avant toute réutilisation du thème.
 - **Latence dominée par l'analyse** : à chaud, analyse 1,6 à 3,6 s, recherche 0,07 à 0,3 s ; à froid,
   analyse 10,2 s et première recherche 6,5 s (chargement des modèles et de la base).
+- **La sélection s'éloigne de la fiche en tête de la recherche** : 2 cas sur 3 (passeport, carte grise),
+  le modèle choisit un cas particulier (étranger, héritage) au lieu du cas général que la recherche
+  plaçait en premier. C'est le problème de qualité principal.
+- **Artefacts du texte source** : espaces orphelines laissées par les liens retirés (« MSA ) »).
 - **Validation de l'exactitude, pas de la pertinence** : une citation exacte peut venir d'une fiche
   qui ne répond pas à la question (passeport → F37904, cas des Français à l'étranger).
 - **Citations refusées alors qu'elles semblent justes** (naissance) : phrase recopiée depuis une autre
@@ -268,19 +275,22 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.5 | Expérience filtre et k ; suppression du filtre de thème, `MORCEAUX_PAR_FICHE = 10` ; ADR-018 | `dfb287a` |
 | 8.6 | `chronometrer` (2 tests) ; chaque nœud chronométré dans `build_graph` (1 test) ; ADR-019 | `e7dce12` |
 | 8.7 | Vrai `selection_node` : `construire_messages` (4 tests), nœud et sortie structurée (2 tests), branchement, fixture `composants` ; premier essai entièrement réel ; ADR-020 | `1be1179`, `a50f4e2`, `c48dae8` |
+| 9 | Vrai texte de réponse : titre de la fiche, citation entre guillemets, lien (2 tests) | `d75e257` |
 
-Tests : 59 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, retrieval 8, sélection 6, validation 4).
+Tests : 61 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 2, retrieval 8, sélection 6, validation 4).
 
 ---
 
 ## 6. Prochaines étapes
 
-1. Citation refusée (naissance) : comparer avec le texte réel de F31217 et F961 ; normaliser les
+1. Jeu d'évaluation : une vingtaine de questions avec la ou les fiches attendues, et un script qui
+   mesure la recherche (bonne fiche parmi les 5 candidats) et la sélection (bonne fiche choisie).
+2. Prompt de sélection : fiches classées par pertinence, privilégier le cas général ; mesuré avec le
+   jeu d'évaluation.
+3. Citation refusée (naissance) : comparer avec le texte réel de F31217 et F961 ; normaliser les
    espaces si c'est la cause.
-2. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
-3. Pertinence de la sélection : améliorer le prompt, puis jeu d'évaluation (questions avec la fiche
-   attendue) pour mesurer analyse, recherche et sélection.
-4. Latence : essayer `qwen3:4b` pour la sélection et comparer qualité et temps.
-5. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
-6. CLI, benchmark, FastAPI, préchauffage au démarrage, déploiement.
-7. README avec une section « Limites connues ».
+4. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
+5. Latence : essayer `qwen3:4b` pour la sélection et comparer qualité et temps.
+6. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
+7. CLI, benchmark, FastAPI, préchauffage au démarrage, déploiement.
+8. README avec une section « Limites connues ».
