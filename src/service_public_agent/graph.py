@@ -55,9 +55,14 @@ def reponse_node(state: AgentState) -> dict:
             "statut": "hors_sujet",
             "reponse": "Cette question ne concerne pas une démarche administrative.",
         }
+    fiche = next(f for f in state["candidats"] if f["id"] == state["fiche_choisie_id"])
     return {
         "statut": "repondu",
-        "reponse": f"Réponse factice pour : {state['question_recherche']}",
+        "reponse": (
+            f"D'après la fiche « {fiche['titre']} » de service-public.fr :\n\n"
+            f"« {state['citation']} »\n\n"
+            f"Source : {fiche['url']}"
+        ),
     }
 
 
