@@ -187,6 +187,17 @@ recopier un passage continu sans sauter de phrase. Validation et boucle de nouve
 inchangées. Contrepartie : une erreur de la recherche en tête n'est plus rattrapable (1 cas sur 27,
 où le modèle se trompait aussi).
 
+**ADR-022 — Questions ambiguës : l'analyse seule ne suffit pas.** Jeu d'évaluation porté à
+33 questions (6 ambiguës) et script rapide `scripts/evaluer_analyse.py` (analyse seule). Référence :
+1/6 questions ambiguës reconnues, 0 clarification inutile. Option A (inspirée de CLAM, Kuhn et al.
+2023 : définition de « vague » et exemples par paires dans le prompt, aucun exemple tiré du jeu
+d'évaluation) : toujours 1/6, et 3 clarifications inutiles (« permis de conduire perdu » et « aides
+pour payer mon loyer » rapprochés des exemples « permis » et « aides pour »). Le modèle copie des
+mots des exemples au lieu d'appliquer la règle, et ne peut pas savoir qu'une démarche a plusieurs
+variantes sans voir les fiches. Décision : prompt d'origine conservé ; la détection se fera après la
+recherche, à partir des titres des fiches (option B, facettes tirées des documents). Autre option
+notée : répondre pour chaque situation sans demander (Tree of Clarifications, Kim et al. 2023).
+
 ---
 
 ## 3. Mesures
@@ -223,6 +234,8 @@ où le modèle se trompait aussi).
 | 2026-12-11 | Échecs de la sélection (7) | 4 fiches voisines choisies (passeport → F37904, carte grise → F1480, chômage après démission → F2883, prime d'activité → F33375) ; 2 citations refusées (naissance, APL) ; 1 erreur d'analyse (voisins bruyants classé hors sujet) |
 | 2026-12-11 | Cause de l'escalade « naissance » (texte lu dans la base) | le modèle a sauté une phrase du milieu (« Elle permet d'établir l'acte de naissance de l'enfant. ») et recollé les deux autres ; pas d'espace insécable |
 | 2026-12-11 | Temps moyen de l'évaluation | 89 s puis 115 s par question (18 s lors de l'essai du 9 décembre) : cause liée à la machine, à enquêter (`ollama ps`, mémoire, alimentation) |
+| 2026-12-11 | Analyse seule, prompt d'origine (33 questions) | ambiguës reconnues 1/6 ; précises bien classées 26/27 ; clarifications inutiles 0 ; hors sujet à tort 1 |
+| 2026-12-11 | Analyse seule, option A (définition et exemples) | ambiguës reconnues 1/6 ; précises bien classées 24/27 ; clarifications inutiles 3 ; hors sujet à tort 0 |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -295,7 +308,8 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.6 | `chronometrer` (2 tests) ; chaque nœud chronométré dans `build_graph` (1 test) ; ADR-019 | `e7dce12` |
 | 8.7 | Vrai `selection_node` : `construire_messages` (4 tests), nœud et sortie structurée (2 tests), branchement, fixture `composants` ; premier essai entièrement réel ; ADR-020 | `1be1179`, `a50f4e2`, `c48dae8` |
 | 9 | Vrai texte de réponse : titre de la fiche, citation entre guillemets, lien (2 tests) | `d75e257` |
-| 10 | Jeu d'évaluation (28 questions, fiches attendues choisies à la main) et `scripts/evaluer.py` ; évaluation de référence ; ADR-021 décidé | *à venir* |
+| 10 | Jeu d'évaluation (28 questions, fiches attendues choisies à la main) et `scripts/evaluer.py` ; évaluation de référence ; ADR-021 décidé | `9cc1524` |
+| 11 | 5 questions ambiguës ajoutées (33 au total), `scripts/evaluer_analyse.py` ; option A testée et abandonnée ; ADR-022 | *à venir* |
 
 Tests : 61 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 2, retrieval 8, sélection 6, validation 4).
 
@@ -307,15 +321,19 @@ Notées le 11 décembre, à envisager si des questions plus difficiles mettent l
 contextualisation de la question avec l'historique des échanges, *multi-query retrieval* (générer
 plusieurs reformulations et fusionner les résultats), HyDE (*Hypothetical Document Embeddings* :
 chercher les fiches proches d'une réponse hypothétique générée par le modèle plutôt que de la
-question).
+question). Reranker (`bge-reranker-v2-m3`) pour reclasser les fiches candidates. Fine-tuning de type
+RAFT d'un petit modèle combiné au RAG : exemples tirés de `related_questions`, réponses d'un modèle
+professeur filtrées par la validation, évaluation sur le jeu de référence.
 
 ## 7. Prochaines étapes
 
-1. Implémenter l'ADR-021 (1re fiche de la recherche, le modèle extrait la citation) et relancer
+1. Questions ambiguës, option B (ADR-022) : nœud de détection après la recherche, lisant la question
+   et les titres des fiches, puis clarification avec des choix tirés des titres.
+2. Implémenter l'ADR-021 (1re fiche de la recherche, le modèle extrait la citation) et relancer
    l'évaluation pour mesurer le gain.
-2. Enquêter sur la lenteur (`ollama ps` pendant l'évaluation, mémoire, alimentation).
-3. Analyse : questions ambiguës et faux hors sujet ; ajouter des questions plus difficiles au jeu.
-4. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
-5. Latence : essayer `qwen3:4b` pour l'extraction de la citation, ou Groq, et comparer.
-6. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
-7. CLI, README avec une section « Limites connues », éventuellement déploiement (hors Hugging Face).
+3. Enquêter sur la lenteur (`ollama ps` pendant l'évaluation, mémoire, alimentation).
+4. Analyse : faux hors sujet (voisins bruyants) ; ajouter des questions plus difficiles au jeu.
+5. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
+6. Latence : essayer `qwen3:4b` pour l'extraction de la citation, ou Groq, et comparer.
+7. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
+8. CLI, README avec une section « Limites connues », éventuellement déploiement (hors Hugging Face).
