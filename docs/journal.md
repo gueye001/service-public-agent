@@ -176,6 +176,16 @@ le modèle se corrige. `fiche_id` reste un `str` (les identifiants changent à c
 validation vérifie qu'il fait partie des candidats. Les règles factices de sélection quittent
 `graph.py` pour `SelectionneurParMotsCles` dans `conftest.py` ; une fixture `composants` regroupe
 les trois faux composants (`build_graph(**composants)`).
+*Choix de la fiche par le modèle remplacé par l'ADR-021.*
+
+**ADR-021 — La fiche est la 1re de la recherche ; le modèle extrait seulement la citation.**
+*Décidé, à implémenter.* Jeu d'évaluation de 28 questions (`evaluation/questions.json`) : le modèle
+choisit la bonne fiche 22 fois sur 27, la 1re fiche de la recherche est la bonne 25 fois sur 27.
+Prendre la 1re fiche corrige 3 erreurs (passeport, carte grise, chômage après démission) et n'en crée
+aucune. Le modèle ne reçoit plus qu'une fiche et renvoie seulement la citation, avec la consigne de
+recopier un passage continu sans sauter de phrase. Validation et boucle de nouvelle tentative
+inchangées. Contrepartie : une erreur de la recherche en tête n'est plus rattrapable (1 cas sur 27,
+où le modèle se trompait aussi).
 
 ---
 
@@ -209,6 +219,10 @@ les trois faux composants (`build_graph(**composants)`).
 | 2026-12-10 | Réponse finale, « loyer » | F38531, citation sur l'aide au logement (APL, ALS, ALF), lien vers la fiche : correct |
 | 2026-12-10 | Réponse finale, « carte grise d'occasion » | **mauvaise fiche** : F1480 « Carte grise : hériter d'un véhicule » au lieu de F1050 « immatriculer un véhicule d'occasion », pourtant 1re de la recherche |
 | 2026-12-10 | Réponse finale, « météo » | refus poli |
+| 2026-12-11 | Évaluation de référence, 28 questions (`scripts/evaluer.py`), 2 lancements identiques (`temperature=0`) | intention 26/28 ; recherche 26/27 (bonne fiche parmi les candidats), 25/27 (en tête) ; sélection 20/27 (bonne fiche et citation acceptée) ; escalades 2/27 |
+| 2026-12-11 | Échecs de la sélection (7) | 4 fiches voisines choisies (passeport → F37904, carte grise → F1480, chômage après démission → F2883, prime d'activité → F33375) ; 2 citations refusées (naissance, APL) ; 1 erreur d'analyse (voisins bruyants classé hors sujet) |
+| 2026-12-11 | Cause de l'escalade « naissance » (texte lu dans la base) | le modèle a sauté une phrase du milieu (« Elle permet d'établir l'acte de naissance de l'enfant. ») et recollé les deux autres ; pas d'espace insécable |
+| 2026-12-11 | Temps moyen de l'évaluation | 89 s puis 115 s par question (18 s lors de l'essai du 9 décembre) : cause liée à la machine, à enquêter (`ollama ps`, mémoire, alimentation) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -235,8 +249,13 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 - **Artefacts du texte source** : espaces orphelines laissées par les liens retirés (« MSA ) »).
 - **Validation de l'exactitude, pas de la pertinence** : une citation exacte peut venir d'une fiche
   qui ne répond pas à la question (passeport → F37904, cas des Français à l'étranger).
-- **Citations refusées alors qu'elles semblent justes** (naissance) : phrase recopiée depuis une autre
-  fiche, ou différence invisible comme une espace insécable ; à vérifier sur le texte de F31217.
+- **Citations recollées** : le modèle peut sauter une phrase et recoller les autres (naissance), ce que
+  la validation refuse à juste titre ; 2 escalades sur 27 questions.
+- **Analyse** : une question précise classée hors sujet (voisins bruyants) et une question ambiguë
+  classée précise (renouveler son titre de séjour) ; la clarification ne s'est déclenchée sur aucune
+  des 28 questions.
+- **Temps de l'évaluation très variable** (18 s puis 89 s et 115 s par question, à code identique) :
+  à enquêter avant toute mesure de latence.
 - **Latence d'environ 18 s par question**, dont environ 12 s pour la sélection (`qwen3:8b`).
 - **Chronométrage des boucles** : une étape traversée deux fois ne garde que sa dernière durée ; le
   total sous-estime le coût des nouvelles tentatives (environ 31 s réels pour « naissance »).
@@ -276,21 +295,27 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.6 | `chronometrer` (2 tests) ; chaque nœud chronométré dans `build_graph` (1 test) ; ADR-019 | `e7dce12` |
 | 8.7 | Vrai `selection_node` : `construire_messages` (4 tests), nœud et sortie structurée (2 tests), branchement, fixture `composants` ; premier essai entièrement réel ; ADR-020 | `1be1179`, `a50f4e2`, `c48dae8` |
 | 9 | Vrai texte de réponse : titre de la fiche, citation entre guillemets, lien (2 tests) | `d75e257` |
+| 10 | Jeu d'évaluation (28 questions, fiches attendues choisies à la main) et `scripts/evaluer.py` ; évaluation de référence ; ADR-021 décidé | *à venir* |
 
 Tests : 61 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 2, retrieval 8, sélection 6, validation 4).
 
 ---
 
-## 6. Prochaines étapes
+## 6. Pistes futures (recherche)
 
-1. Jeu d'évaluation : une vingtaine de questions avec la ou les fiches attendues, et un script qui
-   mesure la recherche (bonne fiche parmi les 5 candidats) et la sélection (bonne fiche choisie).
-2. Prompt de sélection : fiches classées par pertinence, privilégier le cas général ; mesuré avec le
-   jeu d'évaluation.
-3. Citation refusée (naissance) : comparer avec le texte réel de F31217 et F961 ; normaliser les
-   espaces si c'est la cause.
+Notées le 11 décembre, à envisager si des questions plus difficiles mettent la recherche en échec :
+contextualisation de la question avec l'historique des échanges, *multi-query retrieval* (générer
+plusieurs reformulations et fusionner les résultats), HyDE (*Hypothetical Document Embeddings* :
+chercher les fiches proches d'une réponse hypothétique générée par le modèle plutôt que de la
+question).
+
+## 7. Prochaines étapes
+
+1. Implémenter l'ADR-021 (1re fiche de la recherche, le modèle extrait la citation) et relancer
+   l'évaluation pour mesurer le gain.
+2. Enquêter sur la lenteur (`ollama ps` pendant l'évaluation, mémoire, alimentation).
+3. Analyse : questions ambiguës et faux hors sujet ; ajouter des questions plus difficiles au jeu.
 4. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
-5. Latence : essayer `qwen3:4b` pour la sélection et comparer qualité et temps.
+5. Latence : essayer `qwen3:4b` pour l'extraction de la citation, ou Groq, et comparer.
 6. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
-7. CLI, benchmark, FastAPI, préchauffage au démarrage, déploiement.
-8. README avec une section « Limites connues ».
+7. CLI, README avec une section « Limites connues », éventuellement déploiement (hors Hugging Face).
