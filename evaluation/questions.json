@@ -26,5 +26,10 @@
   {"question": "Comment demander le RSA ?", "intention": "demarche", "fiches": ["F19778"]},
   {"question": "Comment obtenir une carte Vitale ?", "intention": "demarche", "fiches": ["F265"]},
   {"question": "Je veux changer de nom, comment faire ?", "intention": "demarche", "fiches": ["F36379"]},
-  {"question": "Comment demander la prime d'activité ?", "intention": "demarche", "fiches": ["F2882"]}
+  {"question": "Comment demander la prime d'activité ?", "intention": "demarche", "fiches": ["F2882"]},
+  {"question": "Comment demander une carte de séjour ?", "intention": "vague", "fiches": []},
+  {"question": "Comment obtenir un visa pour la France ?", "intention": "vague", "fiches": []},
+  {"question": "Comment contester une amende ?", "intention": "vague", "fiches": []},
+  {"question": "Comment prendre un congé pour mon enfant ?", "intention": "vague", "fiches": []},
+  {"question": "Quelles aides pour mes enfants ?", "intention": "vague", "fiches": []}
 ]
