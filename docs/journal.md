@@ -198,6 +198,38 @@ variantes sans voir les fiches. Décision : prompt d'origine conservé ; la dét
 recherche, à partir des titres des fiches (option B, facettes tirées des documents). Autre option
 notée : répondre pour chaque situation sans demander (Tree of Clarifications, Kim et al. 2023).
 
+**ADR-023 — Afficher les autres fiches sous la réponse.** Sous la réponse principale, une liste
+« Votre situation est différente ? Consultez aussi : » donne le titre et le lien des autres fiches
+candidates. Aucun nœud ni appel au modèle en plus. Sur les 6 questions ambiguës, les situations
+attendues apparaissent bien pour 3 (visa, amende, congé), partiellement pour 2 (titre de séjour,
+aides pour enfants), mal pour 1 (carte de séjour). Avec 10 fiches au lieu de 5, les situations
+manquantes apparaissent entre la 6e et la 9e place, mais du bruit aussi (drogues, péage) :
+`TOP_K = 8` retenu, à appliquer après l'ADR-021.
+
+**ADR-024 — La recherche par morceaux reste la méthode de choix.** Mesures (1re fiche correcte sur
+les 27 questions précises) : morceaux 26 ; reranker `bge-reranker-v2-m3` (question contre titre et
+morceau) 18, il préfère les cas particuliers (passeport → mineur, RSA → parent isolé) ; titres seuls
+13, la tournure de la question pèse autant que le sujet ; fusion RRF morceaux et titres 21. Les
+scores de similarité sont serrés (0,60 à 0,79) : ni seuil absolu ni écart avec la 1re fiche ne
+sépare le pertinent du hors sujet ou ne détecte l'ambiguïté. La v1 (`service-public-resolver`)
+cherchait parmi 12 651 questions-réponses (une par section de fiche, 2 062 fiches) et utilisait un
+reranker question contre question (`mmarco-mMiniLMv2`) surtout pour décider de répondre (seuil
+−3,544) : ses idées ne se transposent pas à une recherche de fiches. La colonne `related_questions`
+du dataset contient des titres d'autres fiches, pas des questions d'usagers.
+
+**ADR-025 — Rester sur des modèles locaux et gratuits.** Un modèle payant (OpenAI) ou un quota
+gratuit limité (Groq 70B : 100 000 tokens par jour, insuffisant avec 5 fiches par question) n'est
+pas retenu pour l'instant : coût nul, questions qui restent sur la machine, aucune dépendance à une
+clé ou à un tarif. La qualité s'améliore par la conception et la mesure. Groq reste une option
+gratuite après l'ADR-021, qui divise par 5 le texte envoyé.
+
+**ADR-026 — Banc d'essai de la recherche (300 questions de la v1).** 300 questions tirées au hasard
+(`random_state=42`) parmi les 10 485 questions de la v1 dont la fiche est dans la base, figées dans
+`evaluation/questions_v1.json` ; `scripts/evaluer_recherche.py` mesure le rang de la bonne fiche
+(8 fiches, `MORCEAUX_PAR_FICHE` du projet). Questions issues des titres de sections : plus variées
+que le jeu de référence, mais pas écrites par des usagers ; mesure stricte (une autre fiche
+pertinente compte comme un échec).
+
 ---
 
 ## 3. Mesures
@@ -236,6 +268,10 @@ notée : répondre pour chaque situation sans demander (Tree of Clarifications, 
 | 2026-12-11 | Temps moyen de l'évaluation | 89 s puis 115 s par question (18 s lors de l'essai du 9 décembre) : cause liée à la machine, à enquêter (`ollama ps`, mémoire, alimentation) |
 | 2026-12-11 | Analyse seule, prompt d'origine (33 questions) | ambiguës reconnues 1/6 ; précises bien classées 26/27 ; clarifications inutiles 0 ; hors sujet à tort 1 |
 | 2026-12-11 | Analyse seule, option A (définition et exemples) | ambiguës reconnues 1/6 ; précises bien classées 24/27 ; clarifications inutiles 3 ; hors sujet à tort 0 |
+| 2026-12-12 | Scores de similarité (9 questions, 10 fiches) | tous entre 0,60 et 0,79 ; « transports en commun » 0,686 contre « usage de drogues » 0,685 ; écart 1re-2e : association 0,090, passeport 0,016, carte de séjour 0,001 |
+| 2026-12-12 | Reranker `bge-reranker-v2-m3` (27 questions précises, 10 fiches) | 1re fiche correcte 26 → 18 ; 9,8 s par question |
+| 2026-12-12 | Titres seuls et fusion RRF (27 questions précises) | morceaux 26, titres 13, fusion 21 ; 2 897 titres vectorisés en 210 s (par lots de 64) |
+| 2026-12-12 | Banc d'essai v1 (300 questions) | bonne fiche 1re : 260 (87 %) ; dans les 3 : 292 ; dans les 5 : 294 ; dans les 8 : 296 (99 %) ; 0,11 s par question ; résultat identique au second lancement |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -275,6 +311,10 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 - **Démarrage à froid d'environ 15 s** (chargement des modèles et de la base) : prévoir un appel de
   préchauffage au démarrage du serveur lors du déploiement.
 - **Durée de l'analyse variable** (1,5 à 3,7 s à chaud selon la question) : cause à étudier.
+- **Windows bloque `pytest.exe`** (Contrôle intelligent des applications : lanceur non signé). Lancer
+  les outils par Python : `uv run python -m pytest`, `uv run python -m ruff`.
+- **Ollama et les très gros lots** : 2 897 textes envoyés en une requête font planter le moteur de
+  calcul ; envoyer par lots (64).
 - **Poids de `chromadb`** : 51 bibliothèques (dont `onnxruntime`, `opentelemetry`) et environ 4 s de
   chargement à froid ; à surveiller pour l'image Docker et la latence de démarrage.
 
@@ -309,9 +349,12 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 8.7 | Vrai `selection_node` : `construire_messages` (4 tests), nœud et sortie structurée (2 tests), branchement, fixture `composants` ; premier essai entièrement réel ; ADR-020 | `1be1179`, `a50f4e2`, `c48dae8` |
 | 9 | Vrai texte de réponse : titre de la fiche, citation entre guillemets, lien (2 tests) | `d75e257` |
 | 10 | Jeu d'évaluation (28 questions, fiches attendues choisies à la main) et `scripts/evaluer.py` ; évaluation de référence ; ADR-021 décidé | `9cc1524` |
-| 11 | 5 questions ambiguës ajoutées (33 au total), `scripts/evaluer_analyse.py` ; option A testée et abandonnée ; ADR-022 | *à venir* |
+| 11 | 5 questions ambiguës ajoutées (33 au total), `scripts/evaluer_analyse.py` ; option A testée et abandonnée ; ADR-022 | `fac5402`, `5fdb76a` |
+| 12 | Autres fiches proposées sous la réponse (2 tests) ; ADR-023 | `abe4da9` |
+| 13 | Expériences sur la recherche (scores, reranker, titres, fusion, v1) ; ADR-024 et ADR-025 | — (brouillons, non versionnés) |
+| 14 | Banc d'essai de 300 questions de la v1, `scripts/evaluer_recherche.py` ; ADR-026 | *à venir* |
 
-Tests : 61 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 2, retrieval 8, sélection 6, validation 4).
+Tests : 63 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 4, retrieval 8, sélection 6, validation 4).
 
 ---
 
@@ -327,13 +370,11 @@ professeur filtrées par la validation, évaluation sur le jeu de référence.
 
 ## 7. Prochaines étapes
 
-1. Questions ambiguës, option B (ADR-022) : nœud de détection après la recherche, lisant la question
-   et les titres des fiches, puis clarification avec des choix tirés des titres.
-2. Implémenter l'ADR-021 (1re fiche de la recherche, le modèle extrait la citation) et relancer
-   l'évaluation pour mesurer le gain.
-3. Enquêter sur la lenteur (`ollama ps` pendant l'évaluation, mémoire, alimentation).
-4. Analyse : faux hors sujet (voisins bruyants) ; ajouter des questions plus difficiles au jeu.
-5. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
-6. Latence : essayer `qwen3:4b` pour l'extraction de la citation, ou Groq, et comparer.
-7. `SEUIL_SCORE` dans la config et 3e vérification de `validation_node`.
+1. Implémenter l'ADR-021 (1re fiche de la recherche, le modèle extrait seulement la citation).
+2. `TOP_K = 8` (ADR-023), puis relancer `evaluer_recherche.py` et `evaluer.py`.
+3. Questions ambiguës, option B (ADR-022) si le besoin se confirme.
+4. Enquêter sur la lenteur de l'évaluation complète (`ollama ps`, mémoire, alimentation).
+5. Analyse : faux hors sujet ; questions plus difficiles, formulées comme des usagers.
+6. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
+7. Nettoyage : `env` inutilisé dans la config ; thème de l'analyse inutilisé.
 8. CLI, README avec une section « Limites connues », éventuellement déploiement (hors Hugging Face).
