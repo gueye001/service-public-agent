@@ -179,7 +179,7 @@ les trois faux composants (`build_graph(**composants)`).
 *Choix de la fiche par le modèle remplacé par l'ADR-021.*
 
 **ADR-021 — La fiche est la 1re de la recherche ; le modèle extrait seulement la citation.**
-*Décidé, à implémenter.* Jeu d'évaluation de 28 questions (`evaluation/questions.json`) : le modèle
+*Implémenté (`7193e31`) : sélection 20 → 22/27, puis 25/27 avec l'ADR-028.* Jeu d'évaluation de 28 questions (`evaluation/questions.json`) : le modèle
 choisit la bonne fiche 22 fois sur 27, la 1re fiche de la recherche est la bonne 25 fois sur 27.
 Prendre la 1re fiche corrige 3 erreurs (passeport, carte grise, chômage après démission) et n'en crée
 aucune. Le modèle ne reçoit plus qu'une fiche et renvoie seulement la citation, avec la consigne de
@@ -204,7 +204,7 @@ candidates. Aucun nœud ni appel au modèle en plus. Sur les 6 questions ambigu�
 attendues apparaissent bien pour 3 (visa, amende, congé), partiellement pour 2 (titre de séjour,
 aides pour enfants), mal pour 1 (carte de séjour). Avec 10 fiches au lieu de 5, les situations
 manquantes apparaissent entre la 6e et la 9e place, mais du bruit aussi (drogues, péage) :
-`TOP_K = 8` retenu, à appliquer après l'ADR-021.
+`TOP_K = 8` retenu, à appliquer après l'ADR-021. *Remplacé par l'ADR-027 (`TOP_K = 3`).*
 
 **ADR-024 — La recherche par morceaux reste la méthode de choix.** Mesures (1re fiche correcte sur
 les 27 questions précises) : morceaux 26 ; reranker `bge-reranker-v2-m3` (question contre titre et
@@ -229,6 +229,23 @@ gratuite après l'ADR-021, qui divise par 5 le texte envoyé.
 (8 fiches, `MORCEAUX_PAR_FICHE` du projet). Questions issues des titres de sections : plus variées
 que le jeu de référence, mais pas écrites par des usagers ; mesure stricte (une autre fiche
 pertinente compte comme un échec).
+
+**ADR-027 — 3 fiches candidates au lieu de 5 (ni 8).** Mesuré avec le modèle qui choisit encore la
+fiche : sélection identique (20/27), erreurs simplement déplacées, temps moyen 89-115 s → 41,9 s.
+Avec l'ADR-021, les 3 fiches servent seulement à la liste « Consultez aussi » : courte et
+pertinente. Banc v1 : la bonne fiche est dans les 3 premières 292 fois sur 300. Contrepartie : une
+fiche du jeu de référence sort des candidates (prime d'activité, 4e ou 5e), et les situations
+voisines des questions ambiguës, souvent entre la 6e et la 9e place, ne sont plus proposées.
+
+**ADR-028 — Comparer les citations sans tenir compte des espaces ; étiqueter le titre et le texte.**
+Diagnostic des 3 escalades restantes (brouillon affichant le morceau envoyé, les citations et le
+plus long passage commun) : aucune invention. Loyer et chômage : le modèle recopie le titre avant le
+texte (titre et texte envoyés sans séparation). Licenciement : retours à la ligne remplacés par des
+espaces (passage commun arrêté au premier retour à la ligne, 47/226 caractères). Corrections : la
+validation compare `" ".join(texte.split())` des deux côtés (mêmes mots dans le même ordre, mise en
+page ignorée ; un mot changé reste refusé, test garde-fou) ; le message envoyé distingue « Titre de
+la fiche : » et « Texte de la fiche : ». Résultat : sélection 25/27 (plafond fixé par la recherche),
+0 escalade.
 
 ---
 
@@ -272,6 +289,9 @@ pertinente compte comme un échec).
 | 2026-12-12 | Reranker `bge-reranker-v2-m3` (27 questions précises, 10 fiches) | 1re fiche correcte 26 → 18 ; 9,8 s par question |
 | 2026-12-12 | Titres seuls et fusion RRF (27 questions précises) | morceaux 26, titres 13, fusion 21 ; 2 897 titres vectorisés en 210 s (par lots de 64) |
 | 2026-12-12 | Banc d'essai v1 (300 questions) | bonne fiche 1re : 260 (87 %) ; dans les 3 : 292 ; dans les 5 : 294 ; dans les 8 : 296 (99 %) ; 0,11 s par question ; résultat identique au second lancement |
+| 2026-12-12 | Évaluation complète, 3 fiches, le modèle choisit (27 questions précises) | sélection 20/27 ; escalades 2 ; temps moyen 41,9 s |
+| 2026-12-12 | Évaluation complète, ADR-021 (1re fiche, citation seule) | sélection 22/27 ; escalades 3 (loyer, licenciement, chômage) ; temps moyen 26,0 s |
+| 2026-12-12 | Évaluation complète, ADR-028 (espaces, titre étiqueté) | sélection 25/27 ; escalades 0 ; temps moyen 31,3 s ; échecs restants : analyse (voisins bruyants classés hors sujet) et recherche (prime d'activité hors des 3) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -292,14 +312,18 @@ le cas général), et attribution de ces informations à service-public.fr (hall
   recherche depuis la suppression du filtre, mais à corriger avant toute réutilisation du thème.
 - **Latence dominée par l'analyse** : à chaud, analyse 1,6 à 3,6 s, recherche 0,07 à 0,3 s ; à froid,
   analyse 10,2 s et première recherche 6,5 s (chargement des modèles et de la base).
-- **La sélection s'éloigne de la fiche en tête de la recherche** : 2 cas sur 3 (passeport, carte grise),
-  le modèle choisit un cas particulier (étranger, héritage) au lieu du cas général que la recherche
-  plaçait en premier. C'est le problème de qualité principal.
+- **Un seul morceau lu** : le modèle reçoit le morceau de la 1re fiche le plus proche de la question,
+  pas la fiche entière ; une réponse située dans un autre morceau n'est pas citable.
+- **Au moins une fiche supposée** : `selection` lit `candidats[0]` ; une base vide provoquerait une
+  `IndexError` (impossible avec la base actuelle).
+- **Citation vide acceptée** : `""` est contenue dans tout texte ; la validation ne la refuse pas.
+- **Plus de rattrapage d'une erreur de la recherche** : depuis l'ADR-021, si la 1re fiche est mauvaise,
+  la réponse l'est aussi (la validation vérifie l'exactitude, pas la pertinence).
 - **Artefacts du texte source** : espaces orphelines laissées par les liens retirés (« MSA ) »).
 - **Validation de l'exactitude, pas de la pertinence** : une citation exacte peut venir d'une fiche
   qui ne répond pas à la question (passeport → F37904, cas des Français à l'étranger).
-- **Citations recollées** : le modèle peut sauter une phrase et recoller les autres (naissance), ce que
-  la validation refuse à juste titre ; 2 escalades sur 27 questions.
+- **Citations recollées** : le modèle peut sauter une phrase et recoller les autres, ce que la
+  validation refuse à juste titre (aucun cas depuis l'ADR-028).
 - **Analyse** : une question précise classée hors sujet (voisins bruyants) et une question ambiguë
   classée précise (renouveler son titre de séjour) ; la clarification ne s'est déclenchée sur aucune
   des 28 questions.
@@ -352,9 +376,12 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 11 | 5 questions ambiguës ajoutées (33 au total), `scripts/evaluer_analyse.py` ; option A testée et abandonnée ; ADR-022 | `fac5402`, `5fdb76a` |
 | 12 | Autres fiches proposées sous la réponse (2 tests) ; ADR-023 | `abe4da9` |
 | 13 | Expériences sur la recherche (scores, reranker, titres, fusion, v1) ; ADR-024 et ADR-025 | — (brouillons, non versionnés) |
-| 14 | Banc d'essai de 300 questions de la v1, `scripts/evaluer_recherche.py` ; ADR-026 | *à venir* |
+| 14 | Banc d'essai de 300 questions de la v1, `scripts/evaluer_recherche.py` ; ADR-026 | `c41d9c3`, `2f959f5` |
+| 15 | La recherche choisit la fiche, le modèle extrait seulement la citation ; ADR-021 implémenté | `7193e31` |
+| 16 | 3 fiches candidates par défaut ; ADR-027 | `e16cee8` |
+| 17 | Diagnostic des escalades, espaces ignorés dans la validation, titre et texte étiquetés ; ADR-028 | `4ddf447` |
 
-Tests : 63 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 4, retrieval 8, sélection 6, validation 4).
+Tests : 68 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 4, retrieval 8, sélection 9, validation 6).
 
 ---
 
@@ -370,11 +397,9 @@ professeur filtrées par la validation, évaluation sur le jeu de référence.
 
 ## 7. Prochaines étapes
 
-1. Implémenter l'ADR-021 (1re fiche de la recherche, le modèle extrait seulement la citation).
-2. `TOP_K = 8` (ADR-023), puis relancer `evaluer_recherche.py` et `evaluer.py`.
-3. Questions ambiguës, option B (ADR-022) si le besoin se confirme.
-4. Enquêter sur la lenteur de l'évaluation complète (`ollama ps`, mémoire, alimentation).
-5. Analyse : faux hors sujet ; questions plus difficiles, formulées comme des usagers.
-6. Chronométrage : additionner les durées d'une étape traversée plusieurs fois.
-7. Nettoyage : `env` inutilisé dans la config ; thème de l'analyse inutilisé.
-8. CLI, README avec une section « Limites connues », éventuellement déploiement (hors Hugging Face).
+1. CLI : poser une question dans le terminal et afficher la réponse (avec la clarification).
+2. README : objectif, architecture, installation, résultats mesurés, section « Limites connues ».
+3. Nettoyage : `env` inutilisé dans la config ; thème de l'analyse inutilisé ; refuser une citation vide.
+4. Optionnel : questions ambiguës (option B, ADR-022) ; faux hors sujet de l'analyse ; lenteur de
+   l'évaluation ; chronométrage des étapes traversées plusieurs fois.
+5. Éventuellement : déploiement (hors Hugging Face).
