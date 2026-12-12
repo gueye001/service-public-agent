@@ -8,7 +8,7 @@ def test_valeurs_par_defaut():
     settings = Settings(_env_file=None)
 
     assert settings.env == "dev"
-    assert settings.top_k == 5
+    assert settings.top_k == 3
     assert settings.groq_api_key.get_secret_value() == ""
 
 

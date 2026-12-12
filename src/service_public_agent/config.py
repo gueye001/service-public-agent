@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     embedding_model: str = "bge-m3"
     chroma_dir: str = "chroma_db"
-    top_k: int = 5
+    top_k: int = 3
 
     max_tentatives: int = Field(default=2, ge=1)
 
