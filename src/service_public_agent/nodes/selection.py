@@ -1,4 +1,4 @@
-"""Nœud de sélection : choix d'une fiche et d'une citation exacte parmi les candidates."""
+"""Nœud de sélection : extraction d'une citation exacte de la fiche la mieux classée."""
 
 from langchain_core.runnables import Runnable
 from pydantic import BaseModel
@@ -9,34 +9,30 @@ from service_public_agent.state import AgentState, FicheCandidate
 
 PROMPT = """Tu aides un assistant administratif français.
 
-Tu reçois une question et des fiches officielles de service-public.fr, chacune précédée de son
-identifiant entre crochets.
+Tu reçois une question et une fiche officielle de service-public.fr.
 
 Règles :
-- Choisis la fiche qui répond le mieux à la question, par son identifiant (par exemple F21091).
-- Recopie mot pour mot, depuis le texte de cette fiche, la phrase qui répond à la question.
+- Recopie mot pour mot, depuis le texte de la fiche, le passage qui répond à la question.
+- Le passage est continu : une ou plusieurs phrases qui se suivent, sans en sauter aucune.
 - Ne reformule pas, ne résume pas, n'ajoute rien : la citation doit exister telle quelle dans la fiche.
 
-Réponds uniquement avec l'identifiant de la fiche et la citation."""
+Réponds uniquement avec la citation."""
 
 
 class SelectionFiche(BaseModel):
     """Réponse attendue du modèle."""
 
-    fiche_id: str
     citation: str
 
 
-def formater_fiches(candidats: list[FicheCandidate]) -> str:
-    return "\n\n".join(
-        f"[{fiche['id']}] {fiche['titre']}\n{fiche['texte']}" for fiche in candidats
-    )
+def formater_fiche(fiche: FicheCandidate) -> str:
+    return f"{fiche['titre']}\n{fiche['texte']}"
 
 
 def construire_messages(state: AgentState) -> list[tuple[str, str]]:
     contenu = (
         f"Question : {state['question_recherche']}\n\n"
-        f"Fiches :\n\n{formater_fiches(state['candidats'])}"
+        f"Fiche :\n\n{formater_fiche(state['candidats'][0])}"
     )
     erreur = state.get("erreur_validation")
     if erreur:
@@ -50,4 +46,7 @@ def creer_selectionneur() -> Runnable:
 
 def selection_node(state: AgentState, selectionneur: Runnable) -> dict:
     resultat = selectionneur.invoke(construire_messages(state))
-    return {"fiche_choisie_id": resultat.fiche_id, "citation": resultat.citation}
+    return {
+        "fiche_choisie_id": state["candidats"][0]["id"],
+        "citation": resultat.citation,
+    }

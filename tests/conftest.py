@@ -38,8 +38,8 @@ class SelectionneurParMotsCles:
         contenu = messages[-1][1]
         deuxieme_essai = "refusée" in contenu
         if "impossible" in contenu or ("erreur" in contenu and not deuxieme_essai):
-            return SelectionFiche(fiche_id="fiche_inconnue", citation="")
-        return SelectionFiche(fiche_id="fiche_1", citation="Texte de la fiche 1")
+            return SelectionFiche(citation="Citation inventée")
+        return SelectionFiche(citation="Texte de la fiche 1")
 
 
 @pytest.fixture
