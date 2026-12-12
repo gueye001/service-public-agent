@@ -56,14 +56,16 @@ def reponse_node(state: AgentState) -> dict:
             "reponse": "Cette question ne concerne pas une démarche administrative.",
         }
     fiche = next(f for f in state["candidats"] if f["id"] == state["fiche_choisie_id"])
-    return {
-        "statut": "repondu",
-        "reponse": (
-            f"D'après la fiche « {fiche['titre']} » de service-public.fr :\n\n"
-            f"« {state['citation']} »\n\n"
-            f"Source : {fiche['url']}"
-        ),
-    }
+    reponse = (
+        f"D'après la fiche « {fiche['titre']} » de service-public.fr :\n\n"
+        f"« {state['citation']} »\n\n"
+        f"Source : {fiche['url']}"
+    )
+    autres = [f for f in state["candidats"] if f["id"] != fiche["id"]]
+    if autres:
+        liste = "\n".join(f"- {autre['titre']} : {autre['url']}" for autre in autres)
+        reponse += f"\n\nVotre situation est différente ? Consultez aussi :\n{liste}"
+    return {"statut": "repondu", "reponse": reponse}
 
 
 def escalade_node(state: AgentState) -> dict:
