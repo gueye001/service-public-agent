@@ -53,6 +53,14 @@ def test_les_autres_fiches_ne_sont_pas_envoyees():
     assert "Texte deux." not in contenu
 
 
+def test_le_titre_et_le_texte_sont_separes():
+    contenu = construire_messages(
+        {"question_recherche": "passeport", "candidats": CANDIDATS}
+    )[1][1]
+    assert "Titre de la fiche : Titre un" in contenu
+    assert "Texte de la fiche :\nTexte un." in contenu
+
+
 def test_sans_erreur_pas_de_correction_demandee():
     messages = construire_messages(
         {"question_recherche": "passeport", "candidats": CANDIDATS}

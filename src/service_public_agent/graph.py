@@ -23,6 +23,10 @@ def clarify_node(state: AgentState) -> dict:
     }
 
 
+def normaliser_espaces(texte: str) -> str:
+    return " ".join(texte.split())
+
+
 def validation_node(state: AgentState) -> dict:
     nb_tentatives = state.get("nb_tentatives", 0) + 1
     fiches = {fiche["id"]: fiche for fiche in state["candidats"]}
@@ -35,7 +39,8 @@ def validation_node(state: AgentState) -> dict:
             "nb_tentatives": nb_tentatives,
         }
 
-    if state["citation"] not in fiches[fiche_id]["texte"]:
+    citation = normaliser_espaces(state["citation"])
+    if citation not in normaliser_espaces(fiches[fiche_id]["texte"]):
         return {
             "est_valide": False,
             "erreur_validation": f"La citation n'existe pas mot pour mot dans la fiche {fiche_id}.",

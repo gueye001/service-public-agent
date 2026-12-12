@@ -57,3 +57,38 @@ def test_nb_tentatives_augmente():
     resultat = validation_node(state)
 
     assert resultat["nb_tentatives"] == 2
+
+
+FICHE_SUR_PLUSIEURS_LIGNES = [
+    {
+        "id": "fiche_2",
+        "titre": "Licenciement pour faute grave",
+        "texte": "La faute grave répond à 2 critères :\n- Non-respect des obligations\n- Gravité de la faute",
+        "url": "https://www.service-public.fr/fiche_2",
+        "score": 0.9,
+    },
+]
+
+
+def test_citation_avec_d_autres_espaces_acceptee():
+    state = {
+        "candidats": FICHE_SUR_PLUSIEURS_LIGNES,
+        "fiche_choisie_id": "fiche_2",
+        "citation": "2 critères : - Non-respect des obligations  - Gravité de la faute",
+    }
+
+    resultat = validation_node(state)
+
+    assert resultat["est_valide"] is True
+
+
+def test_citation_avec_d_autres_mots_refusee():
+    state = {
+        "candidats": FICHE_SUR_PLUSIEURS_LIGNES,
+        "fiche_choisie_id": "fiche_2",
+        "citation": "2 critères : - Respect des obligations - Gravité de la faute",
+    }
+
+    resultat = validation_node(state)
+
+    assert resultat["est_valide"] is False

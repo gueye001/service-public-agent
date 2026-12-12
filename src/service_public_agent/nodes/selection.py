@@ -26,13 +26,15 @@ class SelectionFiche(BaseModel):
 
 
 def formater_fiche(fiche: FicheCandidate) -> str:
-    return f"{fiche['titre']}\n{fiche['texte']}"
+    return (
+        f"Titre de la fiche : {fiche['titre']}\n\nTexte de la fiche :\n{fiche['texte']}"
+    )
 
 
 def construire_messages(state: AgentState) -> list[tuple[str, str]]:
     contenu = (
         f"Question : {state['question_recherche']}\n\n"
-        f"Fiche :\n\n{formater_fiche(state['candidats'][0])}"
+        f"{formater_fiche(state['candidats'][0])}"
     )
     erreur = state.get("erreur_validation")
     if erreur:
