@@ -429,11 +429,3 @@ question). Reranker (`bge-reranker-v2-m3`) pour reclasser les fiches candidates.
 RAFT d'un petit modèle combiné au RAG : exemples tirés de `related_questions`, réponses d'un modèle
 professeur filtrées par la validation, évaluation sur le jeu de référence.
 
-## 7. Prochaines étapes
-
-1. Nettoyage : thème de l'analyse inutilisé ; refuser une citation vide.
-2. Rendre le dépôt public.
-3. Optionnel : mesurer la pertinence des citations (jugement manuel ou par un modèle) ; questions
-   ambiguës (option B, ADR-022) ; faux hors sujet de l'analyse ; lenteur de l'évaluation ;
-   indiquer au modèle où sa citation diverge.
-4. Éventuellement : déploiement (hors Hugging Face).
