@@ -10,25 +10,31 @@ from service_public_agent.llm import get_embeddings
 from service_public_agent.state import AgentState, FicheCandidate
 
 MORCEAUX_PAR_FICHE = 10
+MORCEAUX_GARDES_PAR_FICHE = 3
 
 
 def regrouper_par_fiche(
     resultats: list[tuple[Document, float]], top_k: int
 ) -> list[FicheCandidate]:
     candidats: dict[str, FicheCandidate] = {}
+    morceaux: dict[str, list[str]] = {}
     for document, distance in resultats:
         doc_id = document.metadata["doc_id"]
-        if doc_id in candidats:
-            continue
-        candidats[doc_id] = FicheCandidate(
-            id=doc_id,
-            titre=document.metadata["titre"],
-            texte=document.page_content,
-            url=document.metadata["url"],
-            score=1 - distance,
-        )
-        if len(candidats) == top_k:
-            break
+        if doc_id not in candidats:
+            if len(candidats) == top_k:
+                continue
+            candidats[doc_id] = FicheCandidate(
+                id=doc_id,
+                titre=document.metadata["titre"],
+                texte="",
+                url=document.metadata["url"],
+                score=1 - distance,
+            )
+            morceaux[doc_id] = []
+        if len(morceaux[doc_id]) < MORCEAUX_GARDES_PAR_FICHE:
+            morceaux[doc_id].append(document.page_content)
+    for doc_id, candidat in candidats.items():
+        candidat["texte"] = "\n\n".join(morceaux[doc_id])
     return list(candidats.values())
 
 

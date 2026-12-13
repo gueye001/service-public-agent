@@ -2,6 +2,7 @@ from langchain_core.documents import Document
 
 from service_public_agent.config import settings
 from service_public_agent.nodes.retrieval import (
+    MORCEAUX_GARDES_PAR_FICHE,
     MORCEAUX_PAR_FICHE,
     regrouper_par_fiche,
     retrieval_node,
@@ -17,7 +18,7 @@ def resultat(doc_id, distance, texte="Texte."):
     return Document(page_content=texte, metadata=metadata), distance
 
 
-def test_garde_le_meilleur_morceau_de_chaque_fiche():
+def test_reunit_les_meilleurs_morceaux_de_chaque_fiche():
     resultats = [
         resultat("F1", 0.1, "Meilleur morceau."),
         resultat("F1", 0.2, "Autre morceau."),
@@ -25,7 +26,27 @@ def test_garde_le_meilleur_morceau_de_chaque_fiche():
     ]
     candidats = regrouper_par_fiche(resultats, top_k=5)
     assert [candidat["id"] for candidat in candidats] == ["F1", "F2"]
-    assert candidats[0]["texte"] == "Meilleur morceau."
+    assert candidats[0]["texte"] == "Meilleur morceau.\n\nAutre morceau."
+
+
+def test_limite_le_nombre_de_morceaux_par_fiche():
+    resultats = [resultat("F1", 0.1 * rang, f"Morceau {rang}.") for rang in range(1, 6)]
+    texte = regrouper_par_fiche(resultats, top_k=5)[0]["texte"]
+    assert texte == "\n\n".join(
+        f"Morceau {rang}." for rang in range(1, MORCEAUX_GARDES_PAR_FICHE + 1)
+    )
+
+
+def test_garde_les_morceaux_classes_apres_la_derniere_fiche():
+    resultats = [
+        resultat("F1", 0.1, "A."),
+        resultat("F2", 0.2, "B."),
+        resultat("F3", 0.3, "C."),
+        resultat("F1", 0.4, "D."),
+    ]
+    candidats = regrouper_par_fiche(resultats, top_k=2)
+    assert [candidat["id"] for candidat in candidats] == ["F1", "F2"]
+    assert candidats[0]["texte"] == "A.\n\nD."
 
 
 def test_limite_le_nombre_de_fiches():
