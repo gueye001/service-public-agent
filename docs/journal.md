@@ -1,4 +1,4 @@
-git add src/service_public_agent/state.py src/service_public_agent/ingestion.py tests/test_ingestion.py# Journal de développement — service-public-agent
+# Journal de développement — service-public-agent
 
 Assistant administratif construit avec LangGraph : il répond aux questions sur les démarches
 administratives françaises à partir des fiches officielles de service-public.fr.
@@ -27,15 +27,17 @@ START → analyse ──┬── hors_sujet ───────────�
                                                                                 └── échec ──► escalade → END
 ```
 
-| Nœud | Rôle | LLM | État |
-|---|---|---|---|
-| `analyse` | Intention (`demarche` / `hors_sujet` / `vague`) et thème | oui | **réel** (`nodes/analyse.py`) |
-| `clarify` | Demande une précision et met le graphe en pause (`interrupt`) | non | mécanisme définitif, question factice |
-| `retrieval` | 5 fiches candidates depuis Chroma | non | factice |
-| `selection` | Choisit une fiche et une citation | oui | factice |
-| `validation` | Vérifie le choix (fiche candidate, citation mot pour mot) | non | **définitif** |
-| `reponse` | Réponse finale ou refus poli | non | statut définitif, texte factice |
-| `escalade` | Message honnête après échecs répétés | non | **définitif** |
+| Nœud | Rôle | LLM |
+|---|---|---|
+| `analyse` | Intention (`demarche` / `hors_sujet` / `vague`) et thème | `qwen3:4b` |
+| `clarify` | Demande une précision et met le graphe en pause (`interrupt`) | non |
+| `retrieval` | 3 fiches candidates depuis Chroma, 3 meilleurs morceaux réunis par fiche | `bge-m3` (vecteur de la question) |
+| `selection` | Extrait une citation de la 1re fiche | `qwen3:8b` |
+| `validation` | Vérifie la citation mot pour mot (espaces ignorés) | non |
+| `reponse` | Citation, source et autres fiches, ou refus poli | non |
+| `escalade` | Après échecs répétés, propose la fiche trouvée sans citation | non |
+
+Interface : `cli.py` (`uv run python -m service_public_agent.cli`).
 
 ### Le state (`state.py`)
 `question`, `question_recherche`, `intention`, `theme` (liste fermée `Theme`), `question_clarification`,
@@ -247,6 +249,30 @@ page ignorée ; un mot changé reste refusé, test garde-fou) ; le message envoy
 la fiche : » et « Texte de la fiche : ». Résultat : sélection 25/27 (plafond fixé par la recherche),
 0 escalade.
 
+**ADR-029 — Interface en ligne de commande.** `repondre(graph, question, demander)` invoque le graphe
+avec un `thread_id` unique par question (`uuid4`), gère la pause de clarification (`__interrupt__`,
+puis `Command(resume=...)`) et renvoie le texte ; `demander` est `input` dans le programme, une
+fausse saisie dans les tests. `main()` construit le graphe une fois et boucle jusqu'à une ligne vide.
+Lancement par `python -m` (les exécutables générés peuvent être bloqués par Windows).
+
+**ADR-030 — Réunir les 3 meilleurs morceaux de chaque fiche.** Un essai réel de la CLI montre des
+citations exactes mais peu utiles : le modèle ne recevait que le morceau le plus proche de la
+question (titre de séjour étudiant → pénalité de 180 € en cas de retard ; passeport → envoi par
+courrier depuis un consulat). L'évaluation ne le voyait pas : elle vérifie la fiche et l'existence de
+la citation, pas sa pertinence. `regrouper_par_fiche` réunit désormais jusqu'à
+`MORCEAUX_GARDES_PAR_FICHE = 3` morceaux par fiche, dans l'ordre de proximité, et parcourt tous les
+résultats (un morceau d'une fiche retenue peut être classé après une fiche non retenue). Résultat :
+titre de séjour → description de la démarche en ligne ; passeport → introduction de la fiche
+(mieux, sans les étapes). Évaluation : 25/27, 0 escalade, temps moyen 31 → 58 s (texte 3 fois plus
+long, et dérive de la machine pendant l'évaluation).
+
+**ADR-031 — Une escalade propose la fiche trouvée.** Diagnostic d'une escalade (« perdu mes papiers »
+→ « carte d'identité ») : bonne fiche (F31421), mais le modèle saute « carte Vitale » dans une
+énumération, deux fois ; la validation refuse à juste titre. Le message « Je n'ai pas trouvé de
+fiche » était faux : l'escalade affiche maintenant la 1re fiche (titre et lien) et les autres, et
+garde l'ancien message seulement sans fiche. Statut inchangé (`escalade`). `lister_fiches` est
+partagé avec `reponse_node`. Piste non retenue : indiquer au modèle où sa citation diverge.
+
 ---
 
 ## 3. Mesures
@@ -292,6 +318,7 @@ la fiche : » et « Texte de la fiche : ». Résultat : sélection 25/27 (plafon
 | 2026-12-12 | Évaluation complète, 3 fiches, le modèle choisit (27 questions précises) | sélection 20/27 ; escalades 2 ; temps moyen 41,9 s |
 | 2026-12-12 | Évaluation complète, ADR-021 (1re fiche, citation seule) | sélection 22/27 ; escalades 3 (loyer, licenciement, chômage) ; temps moyen 26,0 s |
 | 2026-12-12 | Évaluation complète, ADR-028 (espaces, titre étiqueté) | sélection 25/27 ; escalades 0 ; temps moyen 31,3 s ; échecs restants : analyse (voisins bruyants classés hors sujet) et recherche (prime d'activité hors des 3) |
+| 2026-12-13 | Évaluation complète, ADR-030 (3 morceaux par fiche) | sélection 25/27 ; escalades 0 ; temps moyen 58,0 s (25 à 40 s au début, 80 à 154 s à la fin) |
 | 2026-12-08 | Exploration du dataset (streaming, colonnes `doc_id`, `audience`, `theme` seulement) | 35 850 morceaux, 3 565 fiches, 23 thèmes ; Particuliers 2 792, Professionnels 668, les deux 105 |
 
 Observations sur le modèle seul (`ollama run qwen3:4b`) : raisonnement très long, boucle de
@@ -312,8 +339,11 @@ le cas général), et attribution de ces informations à service-public.fr (hall
   recherche depuis la suppression du filtre, mais à corriger avant toute réutilisation du thème.
 - **Latence dominée par l'analyse** : à chaud, analyse 1,6 à 3,6 s, recherche 0,07 à 0,3 s ; à froid,
   analyse 10,2 s et première recherche 6,5 s (chargement des modèles et de la base).
-- **Un seul morceau lu** : le modèle reçoit le morceau de la 1re fiche le plus proche de la question,
-  pas la fiche entière ; une réponse située dans un autre morceau n'est pas citable.
+- **3 morceaux lus** : le modèle reçoit les 3 morceaux de la 1re fiche les plus proches de la
+  question, pas la fiche entière ; une réponse située ailleurs n'est pas citable.
+- **Pertinence des citations non mesurée** : l'évaluation vérifie la fiche et l'existence de la
+  citation ; l'utilité de la citation n'est jugée qu'à la main.
+- **Erreurs de recopie dans les énumérations** : un élément sauté entraîne deux refus et une escalade.
 - **Au moins une fiche supposée** : `selection` lit `candidats[0]` ; une base vide provoquerait une
   `IndexError` (impossible avec la base actuelle).
 - **Citation vide acceptée** : `""` est contenue dans tout texte ; la validation ne la refuse pas.
@@ -380,8 +410,12 @@ le cas général), et attribution de ces informations à service-public.fr (hall
 | 15 | La recherche choisit la fiche, le modèle extrait seulement la citation ; ADR-021 implémenté | `7193e31` |
 | 16 | 3 fiches candidates par défaut ; ADR-027 | `e16cee8` |
 | 17 | Diagnostic des escalades, espaces ignorés dans la validation, titre et texte étiquetés ; ADR-028 | `4ddf447` |
+| 18 | Interface en ligne de commande (4 tests) ; ADR-029 | `00087b9` |
+| 19 | 3 meilleurs morceaux réunis par fiche ; ADR-030 | `dec5ea6` |
+| 20 | Escalade avec la fiche trouvée (3 tests) ; ADR-031 | `23b25dd` |
+| 21 | README | *à venir* |
 
-Tests : 68 (analyse 2, chrono 2, config 7, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 4, retrieval 8, sélection 9, validation 6).
+Tests : 77 (analyse 2, chrono 2, CLI 4, config 7, escalade 3, graphe 7, ingestion 15, remplissage 5, LLM 3, réponse 4, retrieval 10, sélection 9, validation 6).
 
 ---
 
@@ -397,9 +431,9 @@ professeur filtrées par la validation, évaluation sur le jeu de référence.
 
 ## 7. Prochaines étapes
 
-1. CLI : poser une question dans le terminal et afficher la réponse (avec la clarification).
-2. README : objectif, architecture, installation, résultats mesurés, section « Limites connues ».
-3. Nettoyage : `env` inutilisé dans la config ; thème de l'analyse inutilisé ; refuser une citation vide.
-4. Optionnel : questions ambiguës (option B, ADR-022) ; faux hors sujet de l'analyse ; lenteur de
-   l'évaluation ; chronométrage des étapes traversées plusieurs fois.
-5. Éventuellement : déploiement (hors Hugging Face).
+1. Nettoyage : thème de l'analyse inutilisé ; refuser une citation vide.
+2. Rendre le dépôt public.
+3. Optionnel : mesurer la pertinence des citations (jugement manuel ou par un modèle) ; questions
+   ambiguës (option B, ADR-022) ; faux hors sujet de l'analyse ; lenteur de l'évaluation ;
+   indiquer au modèle où sa citation diverge.
+4. Éventuellement : déploiement (hors Hugging Face).
