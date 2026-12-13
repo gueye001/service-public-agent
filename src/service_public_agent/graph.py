@@ -10,7 +10,7 @@ from service_public_agent.config import settings
 from service_public_agent.nodes.analyse import analyse_node, creer_analyseur
 from service_public_agent.nodes.retrieval import creer_vector_store, retrieval_node
 from service_public_agent.nodes.selection import creer_selectionneur, selection_node
-from service_public_agent.state import AgentState
+from service_public_agent.state import AgentState, FicheCandidate
 
 
 def clarify_node(state: AgentState) -> dict:
@@ -54,6 +54,10 @@ def validation_node(state: AgentState) -> dict:
     }
 
 
+def lister_fiches(fiches: list[FicheCandidate]) -> str:
+    return "\n".join(f"- {fiche['titre']} : {fiche['url']}" for fiche in fiches)
+
+
 def reponse_node(state: AgentState) -> dict:
     if state["intention"] == "hors_sujet":
         return {
@@ -68,19 +72,32 @@ def reponse_node(state: AgentState) -> dict:
     )
     autres = [f for f in state["candidats"] if f["id"] != fiche["id"]]
     if autres:
-        liste = "\n".join(f"- {autre['titre']} : {autre['url']}" for autre in autres)
-        reponse += f"\n\nVotre situation est différente ? Consultez aussi :\n{liste}"
+        reponse += (
+            "\n\nVotre situation est différente ? Consultez aussi :\n"
+            f"{lister_fiches(autres)}"
+        )
     return {"statut": "repondu", "reponse": reponse}
 
 
 def escalade_node(state: AgentState) -> dict:
-    return {
-        "statut": "escalade",
-        "reponse": (
-            "Je n'ai pas trouvé de fiche officielle fiable pour cette question. "
-            "Consultez service-public.fr ou contactez l'administration concernée."
-        ),
-    }
+    candidats = state.get("candidats") or []
+    if not candidats:
+        return {
+            "statut": "escalade",
+            "reponse": (
+                "Je n'ai pas trouvé de fiche officielle fiable pour cette question. "
+                "Consultez service-public.fr ou contactez l'administration concernée."
+            ),
+        }
+    fiche, *autres = candidats
+    reponse = (
+        "Je n'ai pas pu extraire un passage fiable, "
+        "mais cette fiche officielle devrait vous aider :\n"
+        f"{fiche['titre']} : {fiche['url']}"
+    )
+    if autres:
+        reponse += f"\n\nConsultez aussi :\n{lister_fiches(autres)}"
+    return {"statut": "escalade", "reponse": reponse}
 
 
 def route_apres_analyse(state: AgentState) -> str:
